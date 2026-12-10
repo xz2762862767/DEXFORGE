@@ -1,0 +1,637 @@
+package com.antigem.dexforge;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** Orchestrates the whole unpack pipeline. Runs on a background thread. */
+public final class Runner {
+
+    public static class Result {
+        public String pkg = "";
+        public String label = "";
+        public String engine = "";
+        public String apkPath = "";
+        public String outDir = "";
+        public String destDir = "";
+        public PackerDetector.Result packer;
+        public final List<DexCarver.Dex> dexes = new ArrayList<DexCarver.Dex>();
+        public final List<String> libs = new ArrayList<String>();
+        public int pids;
+        public int regions;
+        public int cdex;
+        public long scannedBytes;
+        public long started;
+        public long finished;
+        public String error = "";
+        public boolean root;
+        public boolean exported;
+
+        public long totalBytes() {
+            long n = 0;
+            for (DexCarver.Dex d : dexes) n += d.size;
+            return n;
+        }
+
+        public String prettyTotal() {
+            long n = totalBytes();
+            if (n >= 1024L * 1024 * 1024) return String.format(Locale.US, "%.2f GB", n / 1073741824.0);
+            if (n >= 1024 * 1024) return String.format(Locale.US, "%.1f MB", n / 1048576.0);
+            return (n / 1024) + " KB";
+        }
+
+        public String prettyDuration() {
+            long ms = Math.max(0, finished - started);
+            long s = ms / 1000;
+            return s >= 60 ? (s / 60) + "m " + (s % 60) + "s" : s + "s";
+        }
+    }
+
+    private Runner() {}
+
+    public static Result execute(Context ctx, Target target, EngineType type) {
+        long t0 = System.currentTimeMillis();
+        Result r = new Result();
+        r.started = t0;
+        r.pkg = target.pkg;
+        r.label = target.label;
+        r.engine = type.title;
+
+        final Prefs prefs = Prefs.get(ctx);
+        LogBus.raw("════════════════════════════════════");
+        LogBus.info("目标  " + target.label + "  (" + target.pkg + ")");
+        LogBus.info("引擎  " + type.title + "  [" + type.code + "]");
+
+        if (type.root && !RootShell.isRoot()) {
+            LogBus.err("ROOT 权限不可用，无法读取目标进程内存");
+            r.error = "ROOT 未授权";
+            r.finished = System.currentTimeMillis();
+            return r;
+        }
+        r.root = true;
+
+        String apkPath = Shell.pmPath(target.pkg);
+        r.apkPath = apkPath;
+        if (apkPath.length() == 0) {
+            LogBus.warn("无法解析 APK 路径（应用可能已卸载）");
+        }
+
+        PackerDetector.Result pack = PackerDetector.detect(ctx, target.pkg, apkPath);
+        r.packer = pack;
+        if (pack.detected) {
+            LogBus.warn("加固识别  " + pack.name + "  ·  " + pack.category + "  ·  "
+                    + pack.confidence + "%" + (pack.custom ? "  ·  自研壳" : ""));
+            if (pack.hits.size() > 0) {
+                LogBus.info("命中特征  " + Ui.join(pack.hits.toArray(new String[0]), ", "));
+            }
+            if (pack.evidence.size() > 0) {
+                LogBus.info("检测依据  " + Ui.join(pack.evidence.toArray(new String[0]), " · "));
+            }
+        } else {
+            LogBus.info("加固识别  " + pack.name + "，按未加固流程处理");
+        }
+
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        File outDir = new File(ctx.getFilesDir(), "out/" + safeDir(target.pkg) + "/" + stamp);
+        outDir.mkdirs();
+        r.outDir = outDir.getAbsolutePath();
+
+        final DexCarver.Sink sink = new DexCarver.Sink(outDir);
+        final DexCarver.Log log = new DexCarver.Log() {
+            @Override public void line(String s) { LogBus.raw(s); }
+        };
+        final ProcessUtil.Log plog = new ProcessUtil.Log() {
+            @Override public void line(String s) { LogBus.raw(s); }
+        };
+
+        try {
+            if (type == EngineType.AUTO) {
+                auto(ctx, target, pack, prefs, sink, r, log, plog);
+            } else if (type == EngineType.MAP) {
+                List<Integer> ids = ProcessUtil.ensureRunning(target.pkg, waitSecs(prefs, pack), plog);
+                scanPids(ctx, ids, false, prefs, sink, r, log);
+            } else if (type == EngineType.DEEP) {
+                List<Integer> ids = ProcessUtil.ensureRunning(target.pkg, waitSecs(prefs, pack), plog);
+                scanPids(ctx, ids, true, prefs, sink, r, log);
+            } else if (type == EngineType.FILES) {
+                extractFiles(ctx, target.pkg, sink, log);
+            } else if (type == EngineType.VDEX) {
+                extractVdex(ctx, apkPath, sink, log);
+            } else if (type == EngineType.APK) {
+                extractApk(ctx, target.pkg, apkPath, sink, log);
+            } else if (type == EngineType.SO) {
+                dumpLibs(ctx, target, prefs, r, log, plog);
+            } else if (type == EngineType.FRIDA) {
+                frida(ctx, target, prefs, sink, r, log, plog);
+            }
+        } catch (Throwable e) {
+            LogBus.err("运行异常: " + e);
+            r.error = "运行异常: " + e.getMessage();
+        }
+
+        finalizeDexes(sink);
+        r.dexes.addAll(sink.items);
+        r.cdex = sink.cdex;
+        r.scannedBytes = sink.scanned;
+
+        writeReport(ctx, r, stamp);
+        export(ctx, r, prefs, stamp);
+
+        r.finished = System.currentTimeMillis();
+        LogBus.raw("────────────────────────────────────");
+        if (r.dexes.isEmpty()) {
+            LogBus.err("未提取到 DEX · 建议改用「深度内存扫描」或核对加固厂商");
+        } else {
+            LogBus.ok("完成 · " + r.dexes.size() + " 个 DEX · " + r.prettyTotal()
+                    + " · 用时 " + r.prettyDuration());
+            if (r.destDir.length() > 0) LogBus.info("输出  " + r.destDir);
+        }
+        LogBus.raw("════════════════════════════════════");
+        return r;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* strategies                                                          */
+    /* ------------------------------------------------------------------ */
+
+    private static void auto(Context ctx, Target t, PackerDetector.Result pack, Prefs p,
+                             DexCarver.Sink sink, Result r, DexCarver.Log log, ProcessUtil.Log plog) {
+        boolean packed = pack != null && pack.detected;
+        if (!packed) {
+            LogBus.info("未命中加固指纹，先做静态提取");
+            extractApk(ctx, t.pkg, r.apkPath, sink, log);
+            if (sink.isEmpty()) extractVdex(ctx, r.apkPath, sink, log);
+
+            int classes = 0;
+            for (DexCarver.Dex d : sink.items) classes += d.classes;
+            long apkSize = new File(r.apkPath).length();
+            boolean suspicious = pack != null && pack.score >= 30;
+            boolean stubLike = !sink.isEmpty() && classes > 0 && classes < 200 && apkSize > 1024 * 1024;
+            if (!sink.isEmpty() && !suspicious && !stubLike) return;
+            if (sink.isEmpty()) {
+                LogBus.warn("静态提取为空，转入内存引擎");
+            } else {
+                LogBus.warn("静态结果可疑（可见类 " + classes + " 个），继续内存扫描");
+            }
+        }
+
+        List<Integer> ids = ProcessUtil.ensureRunning(t.pkg, waitSecs(p, pack), plog);
+        if (ids.isEmpty()) {
+            extractApk(ctx, t.pkg, r.apkPath, sink, log);
+            return;
+        }
+        r.pids = ids.size();
+        scanPids(ctx, ids, false, p, sink, r, log);
+
+        if (packed) {
+            try { Thread.sleep(1200); } catch (InterruptedException ignored) {}
+            LogBus.info("二次内存扫描（捕获延迟解密 / 新加载的 DEX）");
+            scanPids(ctx, ids, false, p, sink, r, log);
+        }
+
+        boolean needDeep = sink.isEmpty() || (packed && pack != null && pack.sig != null && pack.sig.preferDeep);
+        if (needDeep) {
+            if (sink.isEmpty()) LogBus.warn("映射扫描为空，进入深度内存扫描");
+            else LogBus.info("该企业壳推荐深度扫描，补齐隐藏 DEX");
+            scanPids(ctx, ids, true, p, sink, r, log);
+        }
+        if (sink.isEmpty()) {
+            LogBus.warn("深度扫描为空，扫描应用私有目录");
+            extractFiles(ctx, t.pkg, sink, log);
+        }
+        if (sink.isEmpty()) {
+            LogBus.warn("私有目录无产出，尝试 VDEX / OAT");
+            extractVdex(ctx, r.apkPath, sink, log);
+        }
+        if (sink.isEmpty()) {
+            LogBus.warn("VDEX 无产出，回退 APK 静态提取");
+            extractApk(ctx, t.pkg, r.apkPath, sink, log);
+        }
+    }
+
+    private static void scanPids(Context ctx, List<Integer> ids, boolean deep, Prefs p,
+                                 DexCarver.Sink sink, Result r, DexCarver.Log log) {
+        if (ids == null || ids.isEmpty()) {
+            LogBus.err("目标进程不存在，无法扫描内存");
+            return;
+        }
+        long maxBytes = Math.max(64, p.maxScanMb()) * 1024L * 1024L;
+        for (int pid : ids) {
+            if (sink.items.size() >= 120) break;
+            String maps = ProcessUtil.maps(pid);
+            List<DumpEngine.Region> all = DumpEngine.parseMaps(maps);
+            List<DumpEngine.Region> sel = DumpEngine.select(all, deep, maxBytes);
+            r.regions += sel.size();
+            LogBus.info("pid " + pid + " · 内存段 " + all.size() + " · 候选 " + sel.size()
+                    + " · 上限 " + (maxBytes / 1048576) + "MB" + (deep ? " · DEEP" : ""));
+            if (sel.isEmpty()) continue;
+
+            ProcessUtil.freeze(pid);
+            try {
+                long total = 0;
+                int okCount = 0;
+                File cache = new File(ctx.getCacheDir(), "segments");
+                cache.mkdirs();
+                for (int i = 0; i < sel.size(); i++) {
+                    if (total > maxBytes) {
+                        LogBus.warn("达到扫描上限 " + (maxBytes / 1048576) + "MB，停止");
+                        break;
+                    }
+                    DumpEngine.Region rg = sel.get(i);
+                    File raw = new File(cache, "seg_" + pid + "_" + i + ".bin");
+                    boolean ok = DumpEngine.dumpRegion(pid, rg, raw);
+                    if (ok) {
+                        okCount++;
+                        total += raw.length();
+                        DexCarver.carve(raw, rg.name(), sink, log);
+                    }
+                    if (p.keepTemp()) {
+                        File keep = new File(sink.outDir, "raw_" + pid + "_" + i + ".bin");
+                        raw.renameTo(keep);
+                    } else {
+                        raw.delete();
+                    }
+                    if ((i + 1) % 12 == 0) {
+                        LogBus.info("进度 " + (i + 1) + "/" + sel.size() + " 段 · "
+                                + (total / 1048576) + "MB · 已取 " + sink.items.size() + " DEX");
+                    }
+                }
+                r.scannedBytes += total;
+                if (okCount == 0 && !sel.isEmpty()) {
+                    LogBus.warn("无法读取 /proc/" + pid + "/mem · 请确认 su 拥有 ptrace 权限且 SELinux 放行");
+                }
+            } finally {
+                ProcessUtil.thaw(pid);
+            }
+        }
+    }
+
+    private static void extractApk(Context ctx, String pkg, String apkPath, DexCarver.Sink sink,
+                                   DexCarver.Log log) {
+        List<String> paths = Shell.pmPaths(pkg);
+        if (paths.isEmpty() && apkPath != null && apkPath.length() > 0) paths.add(apkPath);
+        if (paths.isEmpty()) {
+            LogBus.warn("APK 路径不可用，跳过静态提取");
+            return;
+        }
+        int idx = 0;
+        for (String path : paths) {
+            File apk = readableApk(ctx, path);
+            if (apk == null) continue;
+            ZipFile zip = null;
+            try {
+                zip = new ZipFile(apk);
+                java.util.Enumeration<? extends ZipEntry> en = zip.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    String name = e.getName();
+                    String lower = name.toLowerCase(Locale.US);
+                    boolean isDex = lower.matches("classes[0-9]*\\.dex")
+                            || (lower.startsWith("assets/") && lower.endsWith(".dex"));
+                    if (!isDex) continue;
+                    long size = e.getSize();
+                    if (size <= 0 || size > 96L * 1024 * 1024) continue;
+                    File tmp = new File(ctx.getCacheDir(), "apk_entry_" + (idx++) + ".dex");
+                    if (!copyEntry(zip, e, tmp, size)) continue;
+                    DexCarver.carve(tmp, "APK:" + new File(name).getName(), sink, log);
+                    tmp.delete();
+                }
+                LogBus.info("静态提取  " + new File(path).getName());
+            } catch (Throwable ex) {
+                LogBus.warn("解包失败 " + new File(path).getName() + ": " + ex.getMessage());
+            } finally {
+                if (zip != null) try { zip.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static boolean copyEntry(ZipFile zip, ZipEntry e, File out, long size) {
+        InputStream in = null;
+        FileOutputStream fos = null;
+        try {
+            in = zip.getInputStream(e);
+            fos = new FileOutputStream(out);
+            byte[] buf = new byte[65536];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > size + 1024) break;
+                fos.write(buf, 0, n);
+            }
+            fos.flush();
+            return total > 0;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (in != null) try { in.close(); } catch (Throwable ignored) {}
+            if (fos != null) try { fos.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void extractFiles(Context ctx, String pkg, DexCarver.Sink sink, DexCarver.Log log) {
+        String[] roots = {"/data/data/" + pkg, "/data/user/0/" + pkg, "/data/user_de/0/" + pkg};
+        StringBuilder cmd = new StringBuilder("find ");
+        for (String root : roots) cmd.append(RootShell.quote(root)).append(' ');
+        cmd.append("-type f \\( -name '*.dex' -o -name '*.vdex' -o -name '*.odex' \\) -size +4k 2>/dev/null | head -n 40");
+        RootShell.Result r = RootShell.exec(cmd.toString(), 60);
+        if (r.out == null || r.out.trim().length() == 0) {
+            LogBus.info("私有目录没有 dex/vdex 文件");
+            return;
+        }
+        String[] paths = r.out.trim().split("\n");
+        File cache = new File(ctx.getCacheDir(), "files");
+        cache.mkdirs();
+        int n = 0;
+        for (String path : paths) {
+            path = path.trim();
+            if (path.length() == 0) continue;
+            File tmp = new File(cache, "file_" + (n++) + ".bin");
+            RootShell.exec("dd if=" + RootShell.quote(path) + " of=" + RootShell.quote(tmp.getAbsolutePath())
+                    + " bs=65536 2>/dev/null; chmod 644 " + RootShell.quote(tmp.getAbsolutePath()), 180);
+            if (tmp.exists() && tmp.length() > 0) {
+                LogBus.info("文件  " + path + "  " + (tmp.length() / 1024) + " KB");
+                DexCarver.carve(tmp, "FILE:" + new File(path).getName(), sink, log);
+            }
+            tmp.delete();
+            if (sink.items.size() >= 120) break;
+        }
+        LogBus.info("私有目录扫描完成 · " + n + " 个文件");
+    }
+
+    private static void extractVdex(Context ctx, String apkPath, DexCarver.Sink sink, DexCarver.Log log) {        if (apkPath == null || !apkPath.startsWith("/data/app/")) {
+            LogBus.warn("未找到应用安装目录，跳过 VDEX");
+            return;
+        }
+        File apk = new File(apkPath);
+        String dir = apk.getParent();
+        if (dir == null) return;
+        String[] abis = {"arm64", "arm", "x86_64", "x86"};
+        String[] exts = {"vdex", "odex"};
+        int i = 0;
+        boolean found = false;
+        for (String abi : abis) {
+            for (String ext : exts) {
+                String path = dir + "/oat/" + abi + "/base." + ext;
+                RootShell.Result ex = RootShell.exec("[ -f " + RootShell.quote(path) + " ] && echo YES", 10);
+                if (ex.out == null || !ex.out.contains("YES")) continue;
+                found = true;
+                String sz = RootShell.exec("stat -c %s " + RootShell.quote(path) + " 2>/dev/null", 10).out;
+                long size = 0;
+                try { size = Long.parseLong(sz.trim()); } catch (Throwable ignored) {}
+                if (size > 768L * 1024 * 1024) {
+                    LogBus.warn("跳过过大的 " + ext + " (" + (size / 1048576) + "MB)");
+                    continue;
+                }
+                File tmp = new File(ctx.getCacheDir(), "vdex_" + (i++) + "." + ext);
+                LogBus.info("复制 " + abi + "/base." + ext + " · " + (size / 1048576) + "MB");
+                RootShell.exec("dd if=" + RootShell.quote(path) + " of=" + RootShell.quote(tmp.getAbsolutePath())
+                        + " bs=65536 2>/dev/null; chmod 644 " + RootShell.quote(tmp.getAbsolutePath()), 300);
+                if (tmp.exists() && tmp.length() > 0) {
+                    DexCarver.carve(tmp, "VDEX:" + abi + "/base." + ext, sink, log);
+                }
+                tmp.delete();
+            }
+        }
+        if (!found) LogBus.warn("未找到 base.vdex（应用可能从未编译过）");
+    }
+
+    private static void dumpLibs(Context ctx, Target t, Prefs p, Result r, DexCarver.Log log,
+                                 ProcessUtil.Log plog) {
+        List<Integer> ids = ProcessUtil.ensureRunning(t.pkg, Math.min(8, p.waitSeconds()), plog);
+        if (ids.isEmpty()) return;
+        File soDir = new File(r.outDir, "so");
+        soDir.mkdirs();
+        Set<String> seen = new HashSet<String>();
+        int count = 0;
+        for (int pid : ids) {
+            List<DumpEngine.Region> all = DumpEngine.parseMaps(ProcessUtil.maps(pid));
+            for (DumpEngine.Region rg : all) {
+                String path = rg.path;
+                if (path == null || !path.endsWith(".so") || !path.startsWith("/data/")) continue;
+                if (seen.contains(path)) continue;
+                seen.add(path);
+                String base = new File(path).getName();
+                String out = base + "_" + Integer.toHexString(path.hashCode());
+                File dst = new File(soDir, out);
+                RootShell.exec("cp " + RootShell.quote(path) + " " + RootShell.quote(dst.getAbsolutePath())
+                        + " 2>/dev/null; chmod 644 " + RootShell.quote(dst.getAbsolutePath()), 60);
+                if (dst.exists() && dst.length() > 0) {
+                    r.libs.add(base + "  " + (dst.length() / 1024) + " KB");
+                    count++;
+                    LogBus.ok("SO  " + base + "  " + (dst.length() / 1024) + " KB");
+                }
+            }
+        }
+        LogBus.info("共转储 " + count + " 个 native 库 → " + soDir.getAbsolutePath());
+    }
+
+    private static void frida(Context ctx, Target t, Prefs p, DexCarver.Sink sink, Result r,
+                              DexCarver.Log log, ProcessUtil.Log plog) {
+        FridaEngine.Env env = FridaEngine.detect();
+        LogBus.info("Frida 环境  " + env.summary());
+        String asset;
+        if (ScriptLibrary.forced != null && ScriptLibrary.forced.length() > 0) {
+            asset = ScriptLibrary.forced;
+        } else if (r.packer != null && r.packer.script != null && r.packer.script.length() > 0) {
+            asset = r.packer.script;
+        } else {
+            asset = "01_universal_dexdump.js";
+        }
+        ScriptLibrary.forced = "";
+        LogBus.info("选用脚本  " + asset);
+        String js = FridaEngine.readAsset(ctx, asset);
+        if (js.length() == 0) {
+            LogBus.err("内置脚本读取失败");
+        } else {
+            File local = FridaEngine.writeScript(ctx, asset, js);
+            String remote = local == null ? "" : FridaEngine.pushScript(local, "dexforge_" + System.currentTimeMillis() + ".js");
+            if (remote.length() > 0) LogBus.info("脚本已推送  " + remote);
+
+            if (env.usable() && remote.length() > 0) {
+                if (FridaEngine.ensureServer(env)) {
+                    LogBus.info("frida-server 就绪，开始注入（最长 120s）…");
+                    List<Integer> ids = ProcessUtil.pids(t.pkg);
+                    int pid = ids.isEmpty() ? 0 : ids.get(0);
+                    String out = FridaEngine.inject(t.pkg, pid, remote, env, 120);
+                    if (out != null && out.length() > 0) {
+                        String[] lines = out.split("\n");
+                        int shown = 0;
+                        for (String line : lines) {
+                            if (line.trim().length() == 0) continue;
+                            LogBus.raw("F  " + Ui.ellipsize(line, 220));
+                            if (++shown >= 24) { LogBus.info("…"); break; }
+                        }
+                    }
+                } else {
+                    LogBus.warn("frida-server 启动失败（检查 su 权限 / 架构）");
+                }
+            } else {
+                LogBus.warn("未检测到可用的 frida-server / CLI");
+                LogBus.info("脚本已内置并可直接导出，安装 frida-server 后可在「脚本」页注入");
+            }
+        }
+
+        LogBus.info("启动内存兜底引擎，确保本次仍有 DEX 产出");
+        List<Integer> ids = ProcessUtil.ensureRunning(t.pkg, waitSecs(p, r.packer), plog);
+        r.pids = ids.size();
+        scanPids(ctx, ids, false, p, sink, r, log);
+        if (sink.isEmpty()) {
+            LogBus.warn("兜底扫描为空，进入深度扫描");
+            scanPids(ctx, ids, true, p, sink, r, log);
+        }
+        if (sink.isEmpty()) extractVdex(ctx, r.apkPath, sink, log);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* output                                                              */
+    /* ------------------------------------------------------------------ */
+
+    private static void finalizeDexes(DexCarver.Sink sink) {
+        Collections.sort(sink.items, new Comparator<DexCarver.Dex>() {
+            @Override public int compare(DexCarver.Dex a, DexCarver.Dex b) {
+                if (a.size != b.size) return b.size > a.size ? 1 : -1;
+                return b.classes - a.classes;
+            }
+        });
+        for (int i = 0; i < sink.items.size(); i++) {
+            DexCarver.Dex d = sink.items.get(i);
+            File target = new File(sink.outDir, String.format(Locale.US, "classes_%02d.dex", i + 1));
+            if (d.file != null && d.file.exists()) {
+                if (target.exists()) target.delete();
+                if (!d.file.renameTo(target)) {
+                    try {
+                        copyFile(d.file, target);
+                        d.file.delete();
+                    } catch (Throwable ignored) {}
+                }
+                d.file = target;
+            }
+        }
+    }
+
+    private static void writeReport(Context ctx, Result r, String stamp) {
+        StringBuilder b = new StringBuilder();
+        b.append("DEXFORGE / UNPACK REPORT\n");
+        b.append("========================\n");
+        b.append("time      : ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append('\n');
+        b.append("package   : ").append(r.pkg).append('\n');
+        b.append("label     : ").append(r.label).append('\n');
+        b.append("engine    : ").append(r.engine).append('\n');
+        b.append("packer    : ").append(r.packer == null ? "unknown" : r.packer.summary()).append('\n');
+        b.append("apk       : ").append(r.apkPath).append('\n');
+        b.append("pids      : ").append(r.pids).append('\n');
+        b.append("regions   : ").append(r.regions).append('\n');
+        b.append("scanned   : ").append(r.scannedBytes / 1048576).append(" MB\n");
+        b.append("duration  : ").append(r.prettyDuration()).append('\n');
+        b.append("cdex      : ").append(r.cdex).append(" (CompactDex skipped)\n");
+        b.append("dex count : ").append(r.dexes.size()).append('\n');
+        b.append("dex bytes : ").append(r.prettyTotal()).append("\n\n");
+        int i = 1;
+        for (DexCarver.Dex d : r.dexes) {
+            b.append(String.format(Locale.US, "[%02d] %s\n", i++, d.file == null ? "?" : d.file.getName()));
+            b.append("     size    : ").append(d.size).append(" bytes\n");
+            b.append("     classes : ").append(d.classes).append('\n');
+            b.append("     version : ").append(d.version).append('\n');
+            b.append("     sha256  : ").append(d.sha256).append('\n');
+            b.append("     source  : ").append(d.source).append('\n');
+        }
+        if (!r.libs.isEmpty()) {
+            b.append("\nnative libs:\n");
+            for (String s : r.libs) b.append("  ").append(s).append('\n');
+        }
+        String text = b.toString();
+        try {
+            FileOutputStream fos = new FileOutputStream(new File(r.outDir, "report.txt"));
+            fos.write(text.getBytes("UTF-8"));
+            fos.close();
+        } catch (Throwable ignored) {}
+    }
+
+    private static void export(Context ctx, Result r, Prefs p, String stamp) {
+        if (!p.autoExport()) {
+            r.destDir = r.outDir;
+            return;
+        }
+        String base = p.outDir();
+        if (base == null || base.trim().length() == 0) base = "/sdcard/DEXFORGE";
+        String dest = base.replaceAll("/+$", "") + "/" + safeDir(r.pkg) + "/" + stamp;
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("mkdir -p ").append(RootShell.quote(dest)).append("; ");
+        cmd.append("cp ").append(RootShell.quote(r.outDir)).append("/*.dex ")
+                .append(RootShell.quote(dest)).append("/ 2>/dev/null; ");
+        cmd.append("cp ").append(RootShell.quote(r.outDir)).append("/report.txt ")
+                .append(RootShell.quote(dest)).append("/ 2>/dev/null; ");
+        if (!r.libs.isEmpty()) {
+            cmd.append("mkdir -p ").append(RootShell.quote(dest)).append("/so; ");
+            cmd.append("cp ").append(RootShell.quote(r.outDir)).append("/so/* ")
+                    .append(RootShell.quote(dest)).append("/so/ 2>/dev/null; ");
+        }
+        cmd.append("chmod 755 ").append(RootShell.quote(dest)).append(" 2>/dev/null; ");
+        cmd.append("chmod 644 ").append(RootShell.quote(dest)).append("/*.dex ")
+                .append(RootShell.quote(dest)).append("/report.txt 2>/dev/null; ");
+        if (!r.libs.isEmpty()) {
+            cmd.append("chmod 755 ").append(RootShell.quote(dest)).append("/so 2>/dev/null; ");
+            cmd.append("chmod 644 ").append(RootShell.quote(dest)).append("/so/* 2>/dev/null; ");
+        }
+        cmd.append("ls ").append(RootShell.quote(dest)).append(" 2>/dev/null");
+        RootShell.Result rr = RootShell.exec(cmd.toString(), 120);
+        if (rr.out != null && rr.out.contains(".dex")) {
+            r.destDir = dest;
+            r.exported = true;
+        } else {
+            LogBus.warn("导出到 " + dest + " 失败，文件保留在应用私有目录");
+            r.destDir = r.outDir;
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* helpers                                                             */
+    /* ------------------------------------------------------------------ */
+
+    private static int waitSecs(Prefs p, PackerDetector.Result pack) {
+        int base = Math.max(3, p.waitSeconds());
+        if (pack != null && pack.detected) {
+            if (pack.sig != null) base += pack.sig.extraWait;
+            else base += 4; // self-developed shells usually decrypt a bit later
+        }
+        return base;
+    }
+
+    private static File readableApk(Context ctx, String path) {
+        File f = new File(path);
+        if (f.canRead() && f.length() > 0) return f;
+        File out = new File(ctx.getCacheDir(), "src_" + Math.abs(path.hashCode()) + ".apk");
+        if (out.exists() && out.length() > 0) return out;
+        RootShell.exec("cat " + RootShell.quote(path) + " > " + RootShell.quote(out.getAbsolutePath())
+                + " && chmod 644 " + RootShell.quote(out.getAbsolutePath()), 240);
+        return out.exists() && out.length() > 0 ? out : null;
+    }
+
+    private static void copyFile(File src, File dst) throws Exception {
+        InputStream in = new java.io.FileInputStream(src);
+        FileOutputStream out = new FileOutputStream(dst);
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        out.close();
+    }
+
+    private static String safeDir(String pkg) {
+        return pkg.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+}
