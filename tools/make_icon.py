@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# DEXFORGE launcher icon: cracked hexagon (shell) with a released shard.
+# DEXFORGE icon: an isometric crate opening up, with a DEX gem floating out.
 import zlib, struct, os, math
 
 SS = 4
@@ -15,72 +15,64 @@ def write_png(path, w, h, rgba):
     png += chunk(b"IEND", b"")
     open(path, "wb").write(png)
 
-def hexagon(cx, cy, r):
-    pts = []
-    for i in range(6):
-        a = math.radians(90 + i * 60)
-        pts.append((cx + r * math.cos(a), cy - r * math.sin(a)))
-    return pts
-
-def in_poly(x, y, verts):
-    inside = False
-    j = len(verts) - 1
-    for i in range(len(verts)):
-        xi, yi = verts[i]
-        xj, yj = verts[j]
-        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi):
-            inside = not inside
-        j = i
-    return inside
-
-def seg_dist(px, py, ax, ay, bx, by):
-    dx, dy = bx - ax, by - ay
-    L = dx*dx + dy*dy
-    if L == 0:
-        return math.hypot(px-ax, py-ay)
-    t = max(0.0, min(1.0, ((px-ax)*dx + (py-ay)*dy) / L))
-    return math.hypot(px - (ax + t*dx), py - (ay + t*dy))
-
 def render(n, transparent=False, zoom=1.0):
     W = n * SS
     bg = (0, 0, 0, 0) if transparent else (7, 7, 7, 255)
+    buf = bytearray(bytes(bg) * (W * W))
     fg = (255, 255, 255, 255)
-    buf = bytearray(bg * (W * W))
 
-    outer = hexagon(0.5, 0.5, 0.300)
-    inner = hexagon(0.5, 0.5, 0.252)
-    crack = [(0.500, 0.150), (0.462, 0.330), (0.538, 0.470),
-             (0.452, 0.630), (0.522, 0.800), (0.500, 0.870)]
-    band = 0.026
+    def put(ix, iy):
+        if 0 <= ix < W and 0 <= iy < W:
+            i = (iy * W + ix) * 4
+            buf[i:i+4] = bytes(fg)
 
-    for y in range(W):
-        ny = (y + 0.5) / W
-        base = y * W * 4
-        for x in range(W):
-            nx = (x + 0.5) / W
-            zx = 0.5 + (nx - 0.5) / zoom
-            zy = 0.5 + (ny - 0.5) / zoom
-            on = False
+    def T(p):
+        return (0.5 + (p[0] - 0.5) / zoom, 0.5 + (p[1] - 0.5) / zoom)
 
-            # right half of the shell is displaced: it has been broken open
-            sx, sy = zx, zy
-            if zx > 0.5:
-                sx = zx - 0.044
-                sy = zy - 0.020
+    def seg(a, b, t):
+        x1, y1 = T(a)
+        x2, y2 = T(b)
+        t = t / zoom
+        dx, dy = x2 - x1, y2 - y1
+        L = math.hypot(dx, dy)
+        steps = int(L * W * 2) + 1
+        for k in range(steps + 1):
+            x = x1 + dx * k / steps
+            y = y1 + dy * k / steps
+            r = t / 2
+            for iy in range(int((y - r) * W), int((y + r) * W) + 1):
+                for ix in range(int((x - r) * W), int((x + r) * W) + 1):
+                    if ((ix + 0.5) / W - x) ** 2 + ((iy + 0.5) / W - y) ** 2 <= r * r:
+                        put(ix, iy)
 
-            if in_poly(sx, sy, outer) and not in_poly(sx, sy, inner):
-                on = True
+    def diamond(cx, cy, d):
+        c = T((cx, cy))
+        d = d / zoom
+        for iy in range(W):
+            yy = (iy + 0.5) / W
+            for ix in range(W):
+                xx = (ix + 0.5) / W
+                if abs(xx - c[0]) + abs(yy - c[1]) <= d:
+                    put(ix, iy)
 
-            # cut the crack out of the ring
-            if on:
-                for i in range(len(crack) - 1):
-                    if seg_dist(zx, zy, crack[i][0], crack[i][1],
-                                crack[i+1][0], crack[i+1][1]) < band:
-                        on = False
-                        break
+    # isometric crate: open top rhombus + four walls + front centre edge
+    L = (0.26, 0.50)
+    B = (0.50, 0.38)
+    R = (0.74, 0.50)
+    F = (0.50, 0.62)
+    FL = (0.26, 0.74)
+    FB = (0.50, 0.86)
+    FR = (0.74, 0.74)
 
-            if on:
-                buf[base + x*4:base + x*4+4] = bytes(fg)
+    t = 0.030
+    for a, b in [(L, B), (B, R), (R, F), (F, L),
+                 (L, FL), (R, FR), (F, FB), (FL, FB), (FB, FR)]:
+        seg(a, b, t)
+
+    # DEX gem rising out of the crate
+    diamond(0.50, 0.175, 0.092)
+    seg((0.445, 0.300), (0.445, 0.348), 0.013)
+    seg((0.555, 0.300), (0.555, 0.348), 0.013)
 
     out = bytearray(n * n * 4)
     k = SS * SS
@@ -91,7 +83,7 @@ def render(n, transparent=False, zoom=1.0):
                 for sx in range(SS):
                     i = ((y*SS + sy) * W + (x*SS + sx)) * 4
                     r += buf[i]; g += buf[i+1]; b += buf[i+2]; a += buf[i+3]
-            o = (y*n + x)*4
+            o = (y*n + x) * 4
             out[o:o+4] = bytes((r//k, g//k, b//k, a//k))
     return out
 

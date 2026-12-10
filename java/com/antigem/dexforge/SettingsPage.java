@@ -128,7 +128,7 @@ public class SettingsPage {
         content.addView(Ui.section("关于"));
         content.addView(Ui.spacer(10));
         LinearLayout about = Ui.card();
-        about.addView(Ui.mono("DEXFORGE  ·  v1.0  ·  Release", 13f, Ui.TEXT));
+        about.addView(Ui.mono("DEXFORGE  ·  v1.0.1  ·  Release", 13f, Ui.TEXT));
         about.addView(Ui.spacer(8));
         about.addView(Ui.body("多引擎 Android 脱壳工作台。读取目标进程内存，定位运行时解密后的 DEX，"
                 + "重算 SHA-1 与 Adler32 头部后输出，可直接交给 jadx / apktool。"));
@@ -139,7 +139,7 @@ public class SettingsPage {
         content.addView(about);
 
         content.addView(Ui.spacer(22));
-        content.addView(Ui.section("作者 / 社群"));
+        content.addView(Ui.section("开源 / 社群"));
         content.addView(Ui.spacer(10));
         LinearLayout contact = Ui.card();
         contact.addView(row("开源作者", "问题反馈与功能建议", "738631760",
@@ -150,6 +150,32 @@ public class SettingsPage {
         contact.addView(row("官方交流群", "QQ 群 · 欢迎反馈问题", "925920038",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { host.copy("交流群", "925920038"); }
+                }));
+        contact.addView(Ui.divider());
+        contact.addView(row("项目仓库", "github.com/xz2762862767/DEXFORGE", "打开",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        host.openUrl("https://github.com/xz2762862767/DEXFORGE");
+                    }
+                }));
+        contact.addView(Ui.divider());
+        contact.addView(row("发布页面", "Releases · 最新 APK 与更新日志", "打开",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        host.openUrl("https://github.com/xz2762862767/DEXFORGE/releases");
+                    }
+                }));
+        contact.addView(Ui.divider());
+        contact.addView(row("问题反馈", "Issues · 识别遗漏 / 脱壳异常", "打开",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        host.openUrl("https://github.com/xz2762862767/DEXFORGE/issues");
+                    }
+                }));
+        contact.addView(Ui.divider());
+        contact.addView(row("开源协议", "MIT License · 可自由修改与分发", "MIT",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { host.copy("License", "MIT"); }
                 }));
         content.addView(contact);
 

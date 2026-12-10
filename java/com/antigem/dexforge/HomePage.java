@@ -116,7 +116,7 @@ public class HomePage {
         content.addView(Ui.spacer(26));
         content.addView(Ui.divider());
         content.addView(Ui.spacer(14));
-        TextView foot = Ui.mono("v1.0  ·  DEXFORGE LAB\n仅用于自有应用与已授权安全研究", 10f, Ui.FAINT);
+        TextView foot = Ui.mono("v1.0.1  ·  DEXFORGE LAB\n仅用于自有应用与已授权安全研究", 10f, Ui.FAINT);
         foot.setLineSpacing(Ui.dp(4), 1f);
         content.addView(foot);
 
