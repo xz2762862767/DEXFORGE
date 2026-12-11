@@ -358,6 +358,17 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    public void startAttach() {
+        if (target == null) {
+            toast("请先选择目标应用");
+            selectTab(TAB_HOME);
+            return;
+        }
+        selectedEngine = EngineType.MAP;
+        toast("附加当前进程，抓取已加载的 DEX");
+        start(EngineType.MAP);
+    }
+
     public void start(EngineType type) {
         if (running) {
             toast("已有任务在运行");
@@ -409,6 +420,7 @@ public class MainActivity extends Activity {
                                             + "· 应用没有真正启动（需要解锁屏幕 / 登录）\n"
                                             + "· 壳在 dump 前退出，试试加大「加载等待」\n"
                                             + "· 映射段不含明文，改用「深度内存扫描」\n"
+                                            + "· 官方 App 需要先登录/进入首页，再用「附加抓取」\n"
                                             + "· 目标检测 ROOT 后自杀：用 Magisk DenyList / Shamiko 隐藏后重试\n"
                                             + "· 目标有强反调试：在设置里把「强力捕获」打开并加大轮数",
                                     "查看日志", new Runnable() {

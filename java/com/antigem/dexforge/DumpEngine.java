@@ -2,7 +2,9 @@ package com.antigem.dexforge;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 
 /** Parses /proc/pid/maps and mirrors regions out of the target process. */
@@ -56,11 +58,20 @@ public final class DumpEngine {
     }
 
     public static boolean isDexLike(String path) {
+        return isDexLike(path, true);
+    }
+
+    private static boolean isDexLike(String path, boolean deep) {
         if (path == null) return false;
         String p = path.toLowerCase(Locale.US);
-        return p.contains("dex") || p.contains("dalvik") || p.contains("memfd")
-                || p.endsWith(".odex") || p.endsWith(".vdex") || p.endsWith(".oat")
-                || p.contains("[anon:.bss]");
+        if (p.length() == 0) return false;
+        if (p.startsWith("/system") || p.startsWith("/apex") || p.startsWith("/vendor")
+                || p.startsWith("/product") || p.startsWith("/system_ext")) return false;
+        if (p.endsWith(".so") || p.endsWith(".apk") || p.endsWith(".zip")) return false;
+        if (p.contains("dalvik-dex") || p.contains("memfd") || p.endsWith(".dex")
+                || p.contains("[anon:dalvik")) return true;
+        if (deep && (p.endsWith(".vdex") || p.endsWith(".odex"))) return true;
+        return false;
     }
 
     public static int countDexLike(List<Region> all) {
@@ -74,58 +85,61 @@ public final class DumpEngine {
     public static List<Region> select(List<Region> all, boolean deep, long maxBytes) {
         List<Region> primary = new ArrayList<Region>();
         List<Region> secondary = new ArrayList<Region>();
+        Set<String> seen = new HashSet<String>();
         for (Region r : all) {
             if (r.perms.length() < 1 || r.perms.charAt(0) != 'r') continue;
             long sz = r.size();
-            if (sz < 4096 || sz > 160L * 1024 * 1024) continue;
+            if (sz < 4096 || sz > 96L * 1024 * 1024) continue;
             String p = r.path.toLowerCase(Locale.US);
-            if (p.endsWith(".apk") || p.endsWith(".zip")) continue;
-            boolean named = isDexLike(p);
+            if (p.endsWith(".apk") || p.endsWith(".zip") || p.endsWith(".so")) continue;
+            boolean named = isDexLike(p, deep);
             if (named) {
+                String key = p + ":" + r.fileOffset;
+                if (!seen.add(key)) continue;
                 primary.add(r);
             } else if (deep && r.perms.charAt(0) == 'r' && !r.perms.startsWith("r-x")) {
                 boolean anon = p.length() == 0 || p.startsWith("[anon:");
                 if (anon && sz >= 64 * 1024 && sz <= 48L * 1024 * 1024) secondary.add(r);
             }
         }
+        java.util.Collections.sort(primary, new java.util.Comparator<Region>() {
+            @Override public int compare(Region a, Region b) {
+                int sa = priority(a.path);
+                int sb = priority(b.path);
+                if (sa != sb) return sa < sb ? -1 : 1;
+                return a.size() < b.size() ? -1 : (a.size() == b.size() ? 0 : 1);
+            }
+        });
+        java.util.Collections.sort(secondary, new java.util.Comparator<Region>() {
+            @Override public int compare(Region a, Region b) {
+                return a.size() < b.size() ? -1 : (a.size() == b.size() ? 0 : 1);
+            }
+        });
         List<Region> out = new ArrayList<Region>();
         long total = 0;
         for (Region r : primary) {
-            if (out.size() >= 400) break;
+            if (out.size() >= 160) break;
             if (total + r.size() > maxBytes) continue;
             out.add(r);
             total += r.size();
         }
         for (Region r : secondary) {
-            if (out.size() >= 500) break;
+            if (out.size() >= 220) break;
             if (total + r.size() > maxBytes) continue;
             out.add(r);
             total += r.size();
         }
-        // merge directly adjacent regions so a DEX spanning a mapping boundary survives
-        java.util.Collections.sort(out, new java.util.Comparator<Region>() {
-            @Override public int compare(Region a, Region b) {
-                return a.start < b.start ? -1 : (a.start == b.start ? 0 : 1);
-            }
-        });
-        List<Region> merged = new ArrayList<Region>();
-        for (Region r : out) {
-            if (!merged.isEmpty()) {
-                Region last = merged.get(merged.size() - 1);
-                if (last.end == r.start && last.path.equals(r.path)) {
-                    last.end = r.end;
-                    continue;
-                }
-            }
-            Region c = new Region();
-            c.start = r.start;
-            c.end = r.end;
-            c.fileOffset = r.fileOffset;
-            c.perms = r.perms;
-            c.path = r.path;
-            merged.add(c);
-        }
-        return merged;
+        return out;
+    }
+
+    private static int priority(String path) {
+        String p = path == null ? "" : path.toLowerCase(Locale.US);
+        if (p.contains("dalvik-dex") || p.contains("memfd")) return 0;
+        if (p.endsWith(".dex")) return 1;
+        if (p.contains("dalvik")) return 2;
+        if (p.endsWith(".vdex")) return 3;
+        if (p.endsWith(".odex")) return 4;
+        return 5;
     }
 
     public static boolean dumpRegion(int pid, Region r, File out) {

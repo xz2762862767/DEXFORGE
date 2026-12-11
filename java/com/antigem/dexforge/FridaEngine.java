@@ -113,18 +113,30 @@ public final class FridaEngine {
     }
 
     /** Injects via frida CLI (spawn) or frida-inject (attach). Returns process output. */
-    public static String inject(String pkg, int pid, String remoteScript, Env e, int timeoutSec) {
+    public static Process injectDetached(String pkg, int pid, String remoteScript, Env e, boolean spawn) {
         if (e.hasCli()) {
-            String cmd = RootShell.quote(e.cliPath) + " -U -f " + pkg + " -l " + RootShell.quote(remoteScript)
-                    + " --no-pause -q 2>&1";
-            return RootShell.exec(cmd, timeoutSec).out;
+            String cmd;
+            if (!spawn && pid > 0) {
+                cmd = RootShell.quote(e.cliPath) + " -H 127.0.0.1:27042 -p " + pid
+                        + " -l " + RootShell.quote(remoteScript) + " -q 2>&1";
+            } else {
+                cmd = RootShell.quote(e.cliPath) + " -H 127.0.0.1:27042 -f " + pkg
+                        + " -l " + RootShell.quote(remoteScript) + " --no-pause -q 2>&1";
+            }
+            return RootShell.execDetached(cmd + " > /data/local/tmp/dexforge_frida.log 2>&1");
         }
-        if (e.hasInject() && pid > 0) {
-            String cmd = RootShell.quote(e.injectPath) + " -p " + pid + " -s "
-                    + RootShell.quote(remoteScript) + " 2>&1";
-            return RootShell.exec(cmd, timeoutSec).out;
+        if (e.hasInject()) {
+            String cmd;
+            if (spawn || pid <= 0) {
+                cmd = RootShell.quote(e.injectPath) + " -f " + pkg + " -s "
+                        + RootShell.quote(remoteScript);
+            } else {
+                cmd = RootShell.quote(e.injectPath) + " -p " + pid + " -s "
+                        + RootShell.quote(remoteScript);
+            }
+            return RootShell.execDetached(cmd + " > /data/local/tmp/dexforge_frida.log 2>&1");
         }
-        return "";
+        return null;
     }
 
     public static String readAsset(Context ctx, String name) {

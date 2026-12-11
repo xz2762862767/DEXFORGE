@@ -1,9 +1,22 @@
 package com.antigem.dexforge;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
-/** Thin wrapper around a root shell (su -c). */
+/**
+ * Root command runner.
+ *
+ * A persistent `su` shell is kept open so that hundreds of dd/maps/chmod calls
+ * don't each trigger a new superuser grant. This is the difference between a
+ * 13-minute scan and a scan that finishes in seconds.
+ */
 public final class RootShell {
 
     public static class Result {
@@ -18,6 +31,14 @@ public final class RootShell {
         }
     }
 
+    private static Process shell;
+    private static BufferedWriter shellIn;
+    private static volatile boolean shellAlive;
+    private static final BlockingQueue<String> shellLines = new LinkedBlockingQueue<String>();
+    private static final Object LOCK = new Object();
+    private static final String READY = "__DF_READY__";
+    private static int seq;
+
     private RootShell() {}
 
     public static Result exec(String cmd) {
@@ -25,6 +46,100 @@ public final class RootShell {
     }
 
     public static Result exec(String cmd, int timeoutSec) {
+        synchronized (LOCK) {
+            if (!ensureShell()) return execOnce(cmd, timeoutSec);
+
+            int id = ++seq;
+            String marker = "__DF_DONE_" + id + "__";
+            try {
+                shellLines.clear();
+                shellIn.write(cmd + "\necho " + marker + "$?\n");
+                shellIn.flush();
+
+                long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
+                StringBuilder out = new StringBuilder();
+                while (true) {
+                    long remain = deadline - System.currentTimeMillis();
+                    if (remain <= 0) {
+                        killShell();
+                        Result r = new Result();
+                        r.timeout = true;
+                        r.out = out.toString().trim();
+                        return r;
+                    }
+                    String line = shellLines.poll(remain, TimeUnit.MILLISECONDS);
+                    if (line == null) {
+                        if (!shellAlive) {
+                            killShell();
+                            return execOnce(cmd, timeoutSec);
+                        }
+                        continue;
+                    }
+                    int idx = line.indexOf(marker);
+                    if (idx >= 0) {
+                        if (idx > 0) out.append(line, 0, idx).append('\n');
+                        Result r = new Result();
+                        String code = line.substring(idx + marker.length()).trim();
+                        try { r.code = Integer.parseInt(code); } catch (Throwable ignored) {}
+                        r.out = out.toString().trim();
+                        return r;
+                    }
+                    out.append(line).append('\n');
+                }
+            } catch (Throwable t) {
+                killShell();
+                return execOnce(cmd, timeoutSec);
+            }
+        }
+    }
+
+    private static boolean ensureShell() {
+        if (shell != null && shellAlive && shell.isAlive()) return true;
+        killShell();
+        try {
+            Process p = new ProcessBuilder("su").redirectErrorStream(true).start();
+            final BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            shell = p;
+            shellAlive = true;
+            shellLines.clear();
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            shellLines.put(line);
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        shellAlive = false;
+                    }
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+            shellIn = new BufferedWriter(new OutputStreamWriter(p.getOutputStream()));
+
+            shellIn.write("echo " + READY + "$?\n");
+            shellIn.flush();
+            long deadline = System.currentTimeMillis() + 30000;
+            while (System.currentTimeMillis() < deadline) {
+                String line = shellLines.poll(500, TimeUnit.MILLISECONDS);
+                if (line == null) {
+                    if (!shellAlive) break;
+                    continue;
+                }
+                if (line.contains(READY)) return true;
+            }
+            killShell();
+            return false;
+        } catch (Throwable t) {
+            killShell();
+            return false;
+        }
+    }
+
+    /** Fallback for su builds that don't keep an interactive shell. */
+    private static Result execOnce(String cmd, int timeoutSec) {
         Result r = new Result();
         Process p;
         try {
@@ -66,8 +181,26 @@ public final class RootShell {
         return r;
     }
 
+    private static void killShell() {
+        shellAlive = false;
+        try { if (shellIn != null) shellIn.close(); } catch (Throwable ignored) {}
+        try { if (shell != null) shell.destroy(); } catch (Throwable ignored) {}
+        shell = null;
+        shellIn = null;
+        shellLines.clear();
+    }
+
+    /** Start a root command without using the shared shell (for long-running frida sessions). */
+    public static Process execDetached(String cmd) {
+        try {
+            return new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public static boolean isRoot() {
-        Result r = exec("id", 25);
+        Result r = exec("id", 30);
         return r.out != null && r.out.contains("uid=0");
     }
 

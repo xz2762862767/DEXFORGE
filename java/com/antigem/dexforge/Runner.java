@@ -20,6 +20,8 @@ import java.util.zip.ZipFile;
 /** Orchestrates the whole unpack pipeline. Runs on a background thread. */
 public final class Runner {
 
+    private static Process fridaSession;
+
     public static class Result {
         public String pkg = "";
         public String label = "";
@@ -195,6 +197,9 @@ public final class Runner {
             return;
         }
         r.pids = ids.size();
+        if (pack != null && pack.antiDebug) {
+            LogBus.warn("检测到反调试 / ROOT 检测特征，自动使用脉冲捕获；如仍失败请用 Magisk 隐藏目标");
+        }
         int extraRounds = (pack != null && pack.antiDebug) ? 1 : 0;
         if (extraRounds > 0) LogBus.warn("检测到反调试特征，追加捕获轮次");
         captureRounds(ctx, t.pkg, false, p, sink, r, log, extraRounds);
@@ -260,7 +265,7 @@ public final class Runner {
             }
             r.pids = Math.max(r.pids, ids.size());
             int before = sink.items.size();
-            scanPids(ctx, ids, deep, p, sink, r, log);
+            scanPids(ctx, ids, deep, p, sink, r, log, round > 1);
             int added = sink.items.size() - before;
             LogBus.info("捕获轮次 " + round + " · 新增 " + added + " · 累计 " + sink.items.size());
             boolean enough = round >= baseRounds && !sink.isEmpty();
@@ -275,7 +280,8 @@ public final class Runner {
     }
 
     private static void scanPids(Context ctx, List<Integer> ids, boolean deep, Prefs p,
-                                 DexCarver.Sink sink, Result r, DexCarver.Log log) {
+                                 DexCarver.Sink sink, Result r, DexCarver.Log log,
+                                 boolean anonOnly) {
         if (ids == null || ids.isEmpty()) {
             LogBus.err("目标进程不存在，无法扫描内存");
             return;
@@ -286,6 +292,16 @@ public final class Runner {
             String maps = ProcessUtil.maps(pid);
             List<DumpEngine.Region> all = DumpEngine.parseMaps(maps);
             List<DumpEngine.Region> sel = DumpEngine.select(all, deep, maxBytes);
+            if (anonOnly) {
+                List<DumpEngine.Region> filtered = new ArrayList<DumpEngine.Region>();
+                for (DumpEngine.Region rr : sel) {
+                    String pp = rr.path.toLowerCase(Locale.US);
+                    if (pp.length() == 0 || pp.contains("dalvik") || pp.contains("memfd")) {
+                        filtered.add(rr);
+                    }
+                }
+                sel = filtered;
+            }
             r.regions += sel.size();
             LogBus.info("pid " + pid + " · 内存段 " + all.size() + " · 候选 " + sel.size()
                     + " · 上限 " + (maxBytes / 1048576) + "MB" + (deep ? " · DEEP" : ""));
@@ -498,6 +514,8 @@ public final class Runner {
         String asset;
         if (ScriptLibrary.forced != null && ScriptLibrary.forced.length() > 0) {
             asset = ScriptLibrary.forced;
+        } else if (r.packer != null && r.packer.antiDebug) {
+            asset = "05_antidetect.js";
         } else if (r.packer != null && r.packer.script != null && r.packer.script.length() > 0) {
             asset = r.packer.script;
         } else {
@@ -513,32 +531,49 @@ public final class Runner {
             String remote = local == null ? "" : FridaEngine.pushScript(local, "dexforge_" + System.currentTimeMillis() + ".js");
             if (remote.length() > 0) LogBus.info("脚本已推送  " + remote);
 
+            Process fridaProc = null;
             if (env.usable() && remote.length() > 0) {
                 if (FridaEngine.ensureServer(env)) {
-                    LogBus.info("frida-server 就绪，开始注入（最长 120s）…");
-                    List<Integer> ids = ProcessUtil.pids(t.pkg);
-                    int pid = ids.isEmpty() ? 0 : ids.get(0);
-                    String out = FridaEngine.inject(t.pkg, pid, remote, env, 120);
-                    if (out != null && out.length() > 0) {
-                        String[] lines = out.split("\n");
-                        int shown = 0;
-                        for (String line : lines) {
-                            if (line.trim().length() == 0) continue;
-                            LogBus.raw("F  " + Ui.ellipsize(line, 220));
-                            if (++shown >= 24) { LogBus.info("…"); break; }
-                        }
+                    int pid = 0;
+                    boolean spawn = r.packer != null && r.packer.antiDebug;
+                    if (!env.hasCli() && !spawn) {
+                        List<Integer> early = ProcessUtil.launch(t.pkg, 350, plog);
+                        pid = early.isEmpty() ? 0 : early.get(0);
+                    }
+                    LogBus.info("frida-server 就绪，后台注入反检测 / Hook 脚本"
+                            + (spawn ? "（spawn 早期注入）…" : "…"));
+                    fridaProc = FridaEngine.injectDetached(t.pkg, pid, remote, env, spawn);
+                    if (fridaProc != null) {
+                        try { Thread.sleep(1400); } catch (InterruptedException ignored) {}
+                        LogBus.info("Frida 已注入，进入内存抓取阶段");
+                    } else {
+                        LogBus.warn("Frida 注入进程启动失败");
                     }
                 } else {
                     LogBus.warn("frida-server 启动失败（检查 su 权限 / 架构）");
                 }
             } else {
-                LogBus.warn("未检测到可用的 frida-server / CLI");
-                LogBus.info("脚本已内置并可直接导出，安装 frida-server 后可在「脚本」页注入");
+                LogBus.warn("未检测到可用的 frida-server / inject");
+                LogBus.info("可在本页点「一键部署」自动下载 server + inject");
             }
+            fridaSession = fridaProc;
         }
 
         LogBus.info("启动内存兜底引擎，确保本次仍有 DEX 产出");
-        List<Integer> ids = ProcessUtil.launch(t.pkg, p.strongMode() ? 300 : 0, plog);
+        List<Integer> ids = null;
+        if (fridaSession != null && fridaSession.isAlive()) {
+            for (int i = 0; i < 25; i++) {
+                ids = ProcessUtil.pids(t.pkg);
+                if (!ids.isEmpty()) break;
+                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
+            }
+            if (ids == null || ids.isEmpty()) {
+                LogBus.warn("Frida spawn 后进程未就绪，重新启动目标");
+            }
+        }
+        if (ids == null || ids.isEmpty()) {
+            ids = ProcessUtil.launch(t.pkg, p.strongMode() ? 300 : 0, plog);
+        }
         if (!ids.isEmpty()) {
             r.pids = ids.size();
             int extra = (r.packer != null && r.packer.antiDebug) ? 1 : 0;
@@ -546,6 +581,10 @@ public final class Runner {
             if (sink.isEmpty()) captureRounds(ctx, t.pkg, true, p, sink, r, log, extra);
         }
         if (sink.isEmpty()) extractVdex(ctx, r.apkPath, sink, log);
+        if (fridaSession != null) {
+            try { fridaSession.destroy(); } catch (Throwable ignored) {}
+            fridaSession = null;
+        }
     }
 
     /* ------------------------------------------------------------------ */

@@ -33,6 +33,15 @@
 | Frida 脚本 | 注入内置脚本 Hook 类加载器，并自动追加内存兜底 | frida-server |
 | 强力捕获 | 短冻结 + 多轮增量抓取，对抗反调试与延迟解密 | ROOT |
 
+### 速度
+- `su` 常驻 shell：一次授权后，maps / dd / chmod 不再每条命令重新弹一次超级用户
+- 候选段按价值排序：Dalvik DEX / memfd 优先，`.dex` 次之，`.vdex/.odex` 后置
+- 首轮全扫，后续轮次只重扫匿名 Dalvik 段，避免重复镜像静态文件
+- 单次候选上限 160 + 60，跳过系统库、APK 映射与超大 `[anon:dalvik-main space]`
+
+### 附加抓取
+首页新增「附加抓取」，用在官方 App：先在目标应用里登录、进入首页，再回来附加当前进程直接抓，不必重新冷启动。
+
 ### DEX 修复
 
 每个从内存里雕刻出来的 DEX 都会：
@@ -45,6 +54,14 @@
 6. 生成 `report.txt`（含 SHA-256、类数、来源内存段）
 
 输出同时落在应用私有目录和 `/sdcard/DEXFORGE/<package>/<时间戳>/`。
+
+## 性能与官方企业壳
+
+- **常驻 su shell**：一次授权后所有 maps / dd / chmod 复用同一个 root 会话，不再每条命令弹一次超级用户
+- **候选段优先级**：Dalvik DEX / memfd 先扫，`.dex` 次之，`.vdex/.odex` 后置；跳过系统库、APK 映射和超大 main space
+- **增量轮次**：首轮全扫，后续只重扫匿名 Dalvik 段，避免重复镜像静态文件
+- **附加抓取**：官方 App 先登录 / 进入首页，再回首页点「附加抓取」，直接抓已加载的 DEX
+- **Frida 一键部署**：脚本页可自动下载 frida-server + frida-inject，反调试壳用 `-f` 早期注入反检测脚本
 
 ## 对抗检测 / 强力捕获
 
@@ -94,6 +111,8 @@
 ```bash
 python3 dexforge_host.py -f com.example.app -l 01_universal_dexdump.js
 ```
+
+脚本页提供「一键部署」：自动下载 frida-server + frida-inject（需网络、ROOT、Termux 的 xz 或 python3），解压到 `/data/local/tmp` 并启动。检测到反调试时会用 `-f` 早期注入 05_antidetect.js，再进入内存抓取。
 
 脚本通过 `send()` 回传二进制，宿主侧校验、修复并落盘；脚本模式在没有 Frida 的设备上会自动降级到原生内存引擎，不会空手而归。
 

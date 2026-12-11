@@ -90,21 +90,32 @@ public class HomePage {
         LinearLayout ghostRow = Ui.row();
         TextView launch = Ui.ghostButton("启动应用");
         LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
-        g1.setMargins(0, 0, Ui.dp(5), 0);
+        g1.setMargins(0, 0, Ui.dp(4), 0);
         launch.setLayoutParams(g1);
         launch.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.launchTarget(); }
         });
         TextView detect = Ui.ghostButton("识别加固");
         LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
-        g2.setMargins(Ui.dp(5), 0, 0, 0);
+        g2.setMargins(Ui.dp(4), 0, Ui.dp(4), 0);
         detect.setLayoutParams(g2);
         detect.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.identifyPacker(); }
         });
+        TextView attach = Ui.ghostButton("附加抓取");
+        LinearLayout.LayoutParams g3 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
+        g3.setMargins(Ui.dp(4), 0, 0, 0);
+        attach.setLayoutParams(g3);
+        attach.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { host.startAttach(); }
+        });
         ghostRow.addView(launch);
         ghostRow.addView(detect);
+        ghostRow.addView(attach);
         content.addView(ghostRow);
+        TextView attachHint = Ui.mono("官方 App 建议先登录 / 进入首页，再点「附加抓取」", 10.5f, Ui.FAINT);
+        attachHint.setPadding(Ui.dp(2), Ui.dp(10), 0, 0);
+        content.addView(attachHint);
 
         content.addView(Ui.spacer(26));
         resultHolder = Ui.column();
@@ -113,7 +124,7 @@ public class HomePage {
         content.addView(Ui.spacer(26));
         content.addView(Ui.divider());
         content.addView(Ui.spacer(14));
-        TextView foot = Ui.mono("v1.2.0  ·  DEXFORGE LAB\n仅用于自有应用与已授权安全研究", 10f, Ui.FAINT);
+        TextView foot = Ui.mono("v1.3.0  ·  DEXFORGE LAB\n仅用于自有应用与已授权安全研究", 10f, Ui.FAINT);
         foot.setLineSpacing(Ui.dp(4), 1f);
         content.addView(foot);
 

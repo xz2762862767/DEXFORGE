@@ -52,18 +52,47 @@ public class ScriptsPage {
         envCard.addView(Ui.spacer(10));
         envCard.addView(Ui.body("脚本模式需要设备上存在 frida-server。没有也能用：所有脱壳引擎都走原生内存链路，不依赖 Frida。"));
         envCard.addView(Ui.spacer(12));
-        LinearLayout envBtns = Ui.row();
+        LinearLayout envBtns = new LinearLayout(host);
+        envBtns.setOrientation(LinearLayout.VERTICAL);
+        TextView deploy = Ui.miniButton("一键部署");
+        deploy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmDeploy(); }
+        });
+        TextView start = Ui.miniButton("启动服务");
+        start.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startServer(); }
+        });
         TextView recheck = Ui.miniButton("重新检测");
         recheck.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { detectEnv(); }
         });
-        envBtns.addView(recheck);
-        envBtns.addView(Ui.spacer(8));
         TextView help = Ui.miniButton("部署说明");
         help.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showFridaHelp(); }
         });
-        envBtns.addView(help);
+        LinearLayout envRow1 = Ui.row();
+        deploy.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        start.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
+        m1.setMargins(0, 0, Ui.dp(4), 0);
+        deploy.setLayoutParams(m1);
+        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
+        m2.setMargins(Ui.dp(4), 0, 0, 0);
+        start.setLayoutParams(m2);
+        envRow1.addView(deploy);
+        envRow1.addView(start);
+        LinearLayout.LayoutParams m3 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
+        m3.setMargins(0, 0, Ui.dp(4), 0);
+        recheck.setLayoutParams(m3);
+        LinearLayout.LayoutParams m4 = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
+        m4.setMargins(Ui.dp(4), 0, 0, 0);
+        help.setLayoutParams(m4);
+        LinearLayout envRow2 = Ui.row();
+        envRow2.setPadding(0, Ui.dp(8), 0, 0);
+        envRow2.addView(recheck);
+        envRow2.addView(help);
+        envBtns.addView(envRow1);
+        envBtns.addView(envRow2);
         envCard.addView(envBtns);
         content.addView(envCard);
 
@@ -90,6 +119,51 @@ public class ScriptsPage {
 
     public void onShow() {
         if (env == null) detectEnv();
+    }
+
+    private void confirmDeploy() {
+        DialogKit.message(host, "FRIDA", "一键部署 Frida 环境",
+                "将下载 frida-server + frida-inject " + FridaInstaller.version()
+                        + "（约 15MB）到 /data/local/tmp，并启动 frida-server。\n\n"
+                        + "需要：网络、ROOT、Termux 的 xz 或 python3 用于解压。\n"
+                        + "部署完成后脚本页会显示 server ✓ / inject ✓。",
+                "开始部署", new Runnable() {
+                    @Override public void run() { doDeploy(); }
+                });
+    }
+
+    private void doDeploy() {
+        envLabel.setText("部署中…");
+        LogBus.info("开始部署 Frida " + FridaInstaller.version());
+        FridaInstaller.deploy(host, new FridaInstaller.Callback() {
+            @Override public void onLog(String line) { LogBus.raw("·· " + line); }
+
+            @Override public void onDone(final boolean ok, final String message) {
+                host.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        host.toast(message);
+                        LogBus.info(message);
+                        detectEnv();
+                    }
+                });
+            }
+        });
+    }
+
+    private void startServer() {
+        host.toast("正在启动 frida-server…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final FridaEngine.Env e = FridaEngine.detect();
+                final boolean ok = e.hasServer() && FridaEngine.ensureServer(e);
+                host.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        host.toast(ok ? "frida-server 已启动" : "未找到或启动失败，请先一键部署");
+                        detectEnv();
+                    }
+                });
+            }
+        }).start();
     }
 
     private void detectEnv() {
