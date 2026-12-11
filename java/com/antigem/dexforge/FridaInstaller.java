@@ -3,13 +3,14 @@ package com.antigem.dexforge;
 import android.content.Context;
 import android.os.Build;
 
-import java.io.ByteArrayOutputStream;
+import org.tukaani.xz.XZInputStream;
+
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Locale;
 
 /** One-tap Frida server + inject deployment for rooted devices. */
 public final class FridaInstaller {
@@ -45,51 +46,34 @@ public final class FridaInstaller {
 
                     String base = "https://github.com/frida/frida/releases/download/" + VERSION + "/";
                     cb.onLog("下载 frida-server…");
-                    download(base + "frida-server-" + VERSION + "-android-" + abi + ".xz", serverXz, cb);
+                    downloadRetry(base + "frida-server-" + VERSION + "-android-" + abi + ".xz", serverXz, cb);
                     cb.onLog("下载 frida-inject…");
-                    download(base + "frida-inject-" + VERSION + "-android-" + abi + ".xz", injectXz, cb);
+                    downloadRetry(base + "frida-inject-" + VERSION + "-android-" + abi + ".xz", injectXz, cb);
                     if (serverXz.length() < 100000 || injectXz.length() < 100000) {
                         cb.onDone(false, "下载文件不完整，请检查网络后重试");
                         return;
                     }
 
+                    cb.onLog("解压 frida-server / frida-inject…");
+                    File serverBin = new File(dir, "frida-server");
+                    File injectBin = new File(dir, "frida-inject");
+                    unxz(serverXz, serverBin);
+                    unxz(injectXz, injectBin);
+                    if (serverBin.length() < 500000 || injectBin.length() < 100000) {
+                        cb.onDone(false, "解压后的 Frida 文件异常");
+                        return;
+                    }
+                    cb.onLog("部署到 /data/local/tmp…");
                     RootShell.exec("mkdir -p /data/local/tmp/df", 15);
-                    RootShell.exec("cp " + RootShell.quote(serverXz.getAbsolutePath())
-                            + " /data/local/tmp/df/fs.xz && cp " + RootShell.quote(injectXz.getAbsolutePath())
-                            + " /data/local/tmp/df/fi.xz && chmod 644 /data/local/tmp/df/*.xz", 60);
-
-                    String termux = "/data/data/com.termux/files/usr/bin";
-                    String xz = execExists(termux + "/xz") ? termux + "/xz" : "";
-                    String py = execExists(termux + "/python3") ? termux + "/python3" : "";
-                    String extract = "";
-                    if (xz.length() > 0) {
-                        extract = "export PATH=" + termux + ":$PATH; cd /data/local/tmp/df && "
-                                + "xz -d -f fs.xz && xz -d -f fi.xz && "
-                                + "mv fs frida-server && mv fi frida-inject";
-                    } else if (py.length() > 0) {
-                        extract = py + " -c \"import lzma;"
-                                + "open('/data/local/tmp/df/frida-server','wb').write(lzma.open('/data/local/tmp/df/fs.xz','rb').read());"
-                                + "open('/data/local/tmp/df/frida-inject','wb').write(lzma.open('/data/local/tmp/df/fi.xz','rb').read())\"";
-                    }
-                    if (extract.length() == 0) {
-                        cb.onDone(false, "需要 Termux 的 xz 或 python3 来解压 .xz；也可手动解压后放到 /data/local/tmp");
-                        return;
-                    }
-                    cb.onLog("解压 .xz…");
-                    RootShell.Result ex = RootShell.exec(extract, 120);
-                    if (!execExists("/data/local/tmp/df/frida-server") && py.length() > 0 && xz.length() > 0) {
-                        cb.onLog("xz 解压失败，改用 Termux python3 lzma…");
-                        RootShell.exec(py + " -c \"import lzma;"
-                                + "open('/data/local/tmp/df/frida-server','wb').write(lzma.open('/data/local/tmp/df/fs.xz','rb').read());"
-                                + "open('/data/local/tmp/df/frida-inject','wb').write(lzma.open('/data/local/tmp/df/fi.xz','rb').read())\"", 120);
-                    }
-                    if (!execExists("/data/local/tmp/df/frida-server")) {
-                        cb.onDone(false, "解压失败: " + Ui.ellipsize(ex.out, 200));
-                        return;
-                    }
-                    RootShell.exec("cp /data/local/tmp/df/frida-server /data/local/tmp/frida-server && "
-                            + "cp /data/local/tmp/df/frida-inject /data/local/tmp/frida-inject && "
-                            + "chmod 755 /data/local/tmp/frida-server /data/local/tmp/frida-inject", 30);
+                    RootShell.exec("cp " + RootShell.quote(serverBin.getAbsolutePath())
+                            + " /data/local/tmp/frida-server && cp "
+                            + RootShell.quote(injectBin.getAbsolutePath())
+                            + " /data/local/tmp/frida-inject && chmod 755 "
+                            + "/data/local/tmp/frida-server /data/local/tmp/frida-inject", 60);
+                    serverBin.delete();
+                    injectBin.delete();
+                    serverXz.delete();
+                    injectXz.delete();
 
                     cb.onLog("启动 frida-server…");
                     RootShell.exec("kill $(pidof frida-server) 2>/dev/null", 10);
@@ -112,11 +96,39 @@ public final class FridaInstaller {
         }, "frida-deploy").start();
     }
 
+    private static void downloadRetry(String url, File out, Callback cb) throws Exception {
+        Exception last = null;
+        for (int i = 0; i < 2; i++) {
+            try {
+                download(url, out, cb);
+                return;
+            } catch (Exception e) {
+                last = e;
+                cb.onLog("下载重试 " + (i + 1) + "/2: " + e.getMessage());
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
+            }
+        }
+        if (last != null) throw last;
+    }
+
+    private static void unxz(File src, File dst) throws Exception {
+        XZInputStream in = new XZInputStream(new FileInputStream(src));
+        FileOutputStream out = new FileOutputStream(dst);
+        byte[] buf = new byte[65536];
+        int n;
+        try {
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } finally {
+            try { in.close(); } catch (Throwable ignored) {}
+            try { out.close(); } catch (Throwable ignored) {}
+        }
+    }
+
     private static void download(String url, File out, Callback cb) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(60000);
+        conn.setConnectTimeout(30000);
+        conn.setReadTimeout(180000);
         conn.setRequestProperty("User-Agent", "DEXFORGE");
         int code = conn.getResponseCode();
         if (code != 200) throw new Exception("HTTP " + code);

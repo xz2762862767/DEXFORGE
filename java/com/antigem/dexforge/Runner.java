@@ -315,28 +315,38 @@ public final class Runner {
                 int okCount = 0;
                 File cache = new File(ctx.getCacheDir(), "segments");
                 cache.mkdirs();
-                for (int i = 0; i < sel.size(); i++) {
+                int i = 0;
+                int batchId = 0;
+                while (i < sel.size()) {
+                    List<DumpEngine.Region> batch = new ArrayList<DumpEngine.Region>();
+                    long batchBytes = 0;
+                    while (i < sel.size() && batch.size() < 24
+                            && (batch.isEmpty() || batchBytes + sel.get(i).size() <= 96L * 1024 * 1024)) {
+                        DumpEngine.Region rr = sel.get(i);
+                        batch.add(rr);
+                        batchBytes += rr.size();
+                        i++;
+                    }
+                    List<File> raws = DumpEngine.dumpBatch(pid, batch, cache, batchId++);
+                    for (int j = 0; j < raws.size(); j++) {
+                        File raw = raws.get(j);
+                        if (raw.exists() && raw.length() > 0) {
+                            okCount++;
+                            total += raw.length();
+                            DexCarver.carve(raw, batch.get(j).name(), sink, log);
+                        }
+                        if (p.keepTemp()) {
+                            File keep = new File(sink.outDir, "raw_" + pid + "_" + batchId + "_" + j + ".bin");
+                            raw.renameTo(keep);
+                        } else {
+                            raw.delete();
+                        }
+                    }
+                    LogBus.info("进度 " + i + "/" + sel.size() + " 段 · "
+                            + (total / 1048576) + "MB · 已取 " + sink.items.size() + " DEX");
                     if (total > maxBytes) {
                         LogBus.warn("达到扫描上限 " + (maxBytes / 1048576) + "MB，停止");
                         break;
-                    }
-                    DumpEngine.Region rg = sel.get(i);
-                    File raw = new File(cache, "seg_" + pid + "_" + i + ".bin");
-                    boolean ok = DumpEngine.dumpRegion(pid, rg, raw);
-                    if (ok) {
-                        okCount++;
-                        total += raw.length();
-                        DexCarver.carve(raw, rg.name(), sink, log);
-                    }
-                    if (p.keepTemp()) {
-                        File keep = new File(sink.outDir, "raw_" + pid + "_" + i + ".bin");
-                        raw.renameTo(keep);
-                    } else {
-                        raw.delete();
-                    }
-                    if ((i + 1) % 12 == 0) {
-                        LogBus.info("进度 " + (i + 1) + "/" + sel.size() + " 段 · "
-                                + (total / 1048576) + "MB · 已取 " + sink.items.size() + " DEX");
                     }
                 }
                 r.scannedBytes += total;

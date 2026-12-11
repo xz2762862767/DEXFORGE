@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# DEXFORGE icon v4: a solid 3D crate opening, with a glowing DEX gem rising out.
+# DEXFORGE icon v5: a fractured "D" monogram releasing a DEX gem.
 import zlib, struct, os, math
 
 SS = 3
@@ -18,17 +18,6 @@ def write_png(path, w, h, rgba):
 def lerp(a, b, t):
     return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
-def in_poly(x, y, verts):
-    inside = False
-    j = len(verts) - 1
-    for i in range(len(verts)):
-        xi, yi = verts[i]
-        xj, yj = verts[j]
-        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi):
-            inside = not inside
-        j = i
-    return inside
-
 def inside_round_rect(x, y, r=0.22):
     if x < 0 or x > 1 or y < 0 or y > 1:
         return False
@@ -42,11 +31,33 @@ def inside_round_rect(x, y, r=0.22):
         return (x - (1 - r)) ** 2 + (y - (1 - r)) ** 2 <= r * r
     return True
 
-def render(n, transparent=False, rounded=True, zoom=1.0):
+def in_outer_d(x, y, o):
+    # bold vertical stem + right half of an ellipse (the bowl)
+    if 0.255 <= x <= 0.405 and 0.215 <= y <= 0.785:
+        return True
+    if x >= 0.405 and ((x - 0.405) / o[0]) ** 2 + ((y - 0.5) / o[1]) ** 2 <= 1:
+        return True
+    return False
+
+def in_hole_d(x, y, h):
+    if x >= 0.385 and ((x - 0.385) / h[0]) ** 2 + ((y - 0.5) / h[1]) ** 2 <= 1:
+        return True
+    return False
+
+def near_crack(x, y):
+    ax, ay = 0.52, 0.72
+    bx, by = 0.86, 0.45
+    dx, dy = bx - ax, by - ay
+    L = dx * dx + dy * dy
+    t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L))
+    px, py = ax + t * dx, ay + t * dy
+    return math.hypot(x - px, y - py) < 0.030
+
+def render(n, transparent=False, rounded=True, zoom=1.0, with_art=True):
     W = n * SS
     buf = bytearray(W * W * 4)
-    top = (12, 17, 44)
-    bottom = (5, 7, 16)
+    top = (18, 14, 44)
+    bottom = (5, 8, 18)
     glow = (34, 211, 238)
 
     for iy in range(W):
@@ -59,8 +70,8 @@ def render(n, transparent=False, rounded=True, zoom=1.0):
             elif rounded and not inside_round_rect(nx, ny):
                 col = (0, 0, 0, 0)
             else:
-                d = math.hypot(nx - 0.5, (ny - 0.30) * 1.15)
-                a = max(0.0, 1.0 - d / 0.50) ** 2 * 0.50
+                d = math.hypot(nx - 0.72, ny - 0.70)
+                a = max(0.0, 1.0 - d / 0.52) ** 2 * 0.52
                 rgb = lerp(base, glow, a)
                 col = (rgb[0], rgb[1], rgb[2], 255)
             o = (iy * W + ix) * 4
@@ -74,86 +85,52 @@ def render(n, transparent=False, rounded=True, zoom=1.0):
             o = (iy * W + ix) * 4
             buf[o:o+4] = bytes(c)
 
-    def poly(verts, c_top, c_bottom):
-        vv = [T(p) for p in verts]
-        ys = [p[1] for p in vv]
-        y0 = int(max(0, min(ys)) * W)
-        y1 = int(min(1, max(ys)) * W) + 1
-        for iy in range(y0, y1):
-            yy = (iy + 0.5) / W
-            t = max(0.0, min(1.0, (yy - 0.28) / 0.62))
-            rgb = lerp(c_top, c_bottom, t)
+    if with_art:
+        for iy in range(W):
+            ny = (iy + 0.5) / W
             for ix in range(W):
-                xx = (ix + 0.5) / W
-                if in_poly(xx, yy, vv):
-                    put(ix, iy, (rgb[0], rgb[1], rgb[2], 255))
+                nx = (ix + 0.5) / W
+                zx = 0.5 + (nx - 0.5) / zoom
+                zy = 0.5 + (ny - 0.5) / zoom
+                if in_outer_d(zx, zy, (0.335, 0.285)) and not in_hole_d(zx, zy, (0.215, 0.170)):
+                    if not near_crack(zx, zy):
+                        put(ix, iy, (238, 244, 255, 255))
 
-    def seg(a, b, t, c=(236, 243, 255, 255)):
-        x1, y1 = T(a)
-        x2, y2 = T(b)
-        t = t / zoom
-        dx, dy = x2 - x1, y2 - y1
-        L = math.hypot(dx, dy)
-        steps = int(L * W * 2) + 1
-        for k in range(steps + 1):
-            x = x1 + dx * k / steps
-            y = y1 + dy * k / steps
-            r = t / 2
-            for iy in range(int((y - r) * W), int((y + r) * W) + 1):
-                for ix in range(int((x - r) * W), int((x + r) * W) + 1):
-                    if ((ix + 0.5) / W - x) ** 2 + ((iy + 0.5) / W - y) ** 2 <= r * r:
-                        put(ix, iy, c)
-
-    def diamond(cx, cy, d, color_fn):
-        c = T((cx, cy))
-        d = d / zoom
+        # DEX gem escaping through the fracture
+        cx, cy, d = 0.792, 0.742, 0.086
+        zc = T((cx, cy))
+        dd = d / zoom
         for iy in range(W):
             yy = (iy + 0.5) / W
             for ix in range(W):
                 xx = (ix + 0.5) / W
-                if abs(xx - c[0]) + abs(yy - c[1]) <= d:
-                    put(ix, iy, color_fn(xx, yy))
-
-    L = (0.26, 0.50)
-    B = (0.50, 0.38)
-    R = (0.74, 0.50)
-    F = (0.50, 0.62)
-    FL = (0.26, 0.74)
-    FB = (0.50, 0.86)
-    FR = (0.74, 0.74)
-
-    # open top: dark cavity with a soft teal energy glow
-    vv = [T(p) for p in [L, B, R, F]]
-    ys = [p[1] for p in vv]
-    for iy in range(int(max(0, min(ys)) * W), int(min(1, max(ys)) * W) + 1):
-        yy = (iy + 0.5) / W
-        for ix in range(W):
-            xx = (ix + 0.5) / W
-            if in_poly(xx, yy, vv):
-                d = math.hypot(xx - 0.5, yy - 0.52)
-                a = max(0.0, 1.0 - d / 0.24) ** 2 * 0.55
-                rgb = lerp((3, 6, 14), (30, 150, 145), a)
-                put(ix, iy, (rgb[0], rgb[1], rgb[2], 255))
-
-    # front faces
-    poly([L, F, FB, FL], (42, 54, 92), (17, 23, 43))
-    poly([F, R, FR, FB], (31, 41, 72), (12, 17, 32))
-
-    # steel edges
-    for a, b in [(L, B), (B, R), (R, F), (F, L),
-                 (L, FL), (R, FR), (F, FB), (FL, FB), (FB, FR)]:
-        seg(a, b, 0.040)
-
-    # DEX gem with a cool cyan -> emerald gradient
-    def gem_color(x, y):
-        t = (y - 0.06) / 0.20
-        t = max(0.0, min(1.0, t))
-        rgb = lerp((103, 232, 249), (34, 197, 94), t)
-        return (rgb[0], rgb[1], rgb[2], 255)
-
-    diamond(0.50, 0.165, 0.100, gem_color)
-    seg((0.438, 0.135), (0.50, 0.065), 0.010, (255, 255, 255, 240))
-    seg((0.50, 0.065), (0.562, 0.135), 0.010, (255, 255, 255, 240))
+                if abs(xx - zc[0]) + abs(yy - zc[1]) <= dd:
+                    t = (yy - (zc[1] - dd)) / (2 * dd)
+                    t = max(0.0, min(1.0, t))
+                    rgb = lerp((103, 232, 249), (34, 197, 94), t)
+                    put(ix, iy, (rgb[0], rgb[1], rgb[2], 255))
+        # gem facet
+        ax, ay = T((cx - 0.052, cy - 0.020))
+        bx, by = T((cx, cy - d))
+        gx, gy = T((cx + 0.052, cy - 0.020))
+        for k in range(30):
+            t = k / 29.0
+            x = ax + (bx - ax) * t
+            y = ay + (by - ay) * t
+            for oy in (-1, 0, 1):
+                for ox in (-1, 0, 1):
+                    px = int(x * W) + ox
+                    py = int(y * W) + oy
+                    if 0 <= px < W and 0 <= py < W:
+                        put(px, py, (255, 255, 255, 230))
+            x = bx + (gx - bx) * t
+            y = by + (gy - by) * t
+            for oy in (-1, 0, 1):
+                for ox in (-1, 0, 1):
+                    px = int(x * W) + ox
+                    py = int(y * W) + oy
+                    if 0 <= px < W and 0 <= py < W:
+                        put(px, py, (255, 255, 255, 230))
 
     out = bytearray(n * n * 4)
     k = SS * SS
@@ -183,19 +160,22 @@ for d, s in sizes.items():
 
 write_png(os.path.join(base, "icon-1024.png"), 256, 256, master)
 
+fg = render(432, transparent=True, rounded=False, zoom=0.90)
+write_png(os.path.join(base, "res", "drawable-nodpi", "ic_foreground.png"), 432, 432, fg)
+
 def render_bg(n):
     W = n * SS
     buf = bytearray(W * W * 4)
-    top = (12, 17, 44)
-    bottom = (5, 7, 16)
+    top = (18, 14, 44)
+    bottom = (5, 8, 18)
     glow = (34, 211, 238)
     for iy in range(W):
         ny = (iy + 0.5) / W
         basec = lerp(top, bottom, ny)
         for ix in range(W):
             nx = (ix + 0.5) / W
-            d = math.hypot(nx - 0.5, (ny - 0.30) * 1.15)
-            a = max(0.0, 1.0 - d / 0.50) ** 2 * 0.50
+            d = math.hypot(nx - 0.72, ny - 0.70)
+            a = max(0.0, 1.0 - d / 0.52) ** 2 * 0.52
             rgb = lerp(basec, glow, a)
             o = (iy * W + ix) * 4
             buf[o:o+4] = bytes((rgb[0], rgb[1], rgb[2], 255))
@@ -212,7 +192,5 @@ def render_bg(n):
             out[o:o+4] = bytes((r//k, g//k, b//k, 255))
     return out
 
-fg = render(432, transparent=True, rounded=False, zoom=0.90)
 write_png(os.path.join(base, "res", "drawable-nodpi", "ic_bg.png"), 432, 432, render_bg(432))
-write_png(os.path.join(base, "res", "drawable-nodpi", "ic_foreground.png"), 432, 432, fg)
 print("icons written")

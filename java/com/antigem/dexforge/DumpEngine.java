@@ -99,7 +99,7 @@ public final class DumpEngine {
                 primary.add(r);
             } else if (deep && r.perms.charAt(0) == 'r' && !r.perms.startsWith("r-x")) {
                 boolean anon = p.length() == 0 || p.startsWith("[anon:");
-                if (anon && sz >= 64 * 1024 && sz <= 48L * 1024 * 1024) secondary.add(r);
+                if (anon && sz >= 64 * 1024 && sz <= 64L * 1024 * 1024) secondary.add(r);
             }
         }
         java.util.Collections.sort(primary, new java.util.Comparator<Region>() {
@@ -129,7 +129,29 @@ public final class DumpEngine {
             out.add(r);
             total += r.size();
         }
-        return out;
+        java.util.Collections.sort(out, new java.util.Comparator<Region>() {
+            @Override public int compare(Region a, Region b) {
+                return a.start < b.start ? -1 : (a.start == b.start ? 0 : 1);
+            }
+        });
+        List<Region> merged = new ArrayList<Region>();
+        for (Region r : out) {
+            if (!merged.isEmpty()) {
+                Region last = merged.get(merged.size() - 1);
+                if (last.end == r.start && last.path.equals(r.path)) {
+                    last.end = r.end;
+                    continue;
+                }
+            }
+            Region c = new Region();
+            c.start = r.start;
+            c.end = r.end;
+            c.fileOffset = r.fileOffset;
+            c.perms = r.perms;
+            c.path = r.path;
+            merged.add(c);
+        }
+        return merged;
     }
 
     private static int priority(String path) {
@@ -140,6 +162,43 @@ public final class DumpEngine {
         if (p.endsWith(".vdex")) return 3;
         if (p.endsWith(".odex")) return 4;
         return 5;
+    }
+
+    /**
+     * Mirror a batch of regions with one root shell invocation.
+     * This avoids spawning su once per region even on devices where the
+     * persistent shell is unavailable.
+     */
+    public static List<File> dumpBatch(int pid, List<Region> regions, File dir, int batchId) {
+        List<File> outs = new ArrayList<File>();
+        if (regions == null || regions.isEmpty()) return outs;
+        dir.mkdirs();
+        File script = new File(dir, "batch_" + pid + "_" + batchId + ".sh");
+        StringBuilder sb = new StringBuilder("#!/system/bin/sh\n");
+        for (int i = 0; i < regions.size(); i++) {
+            Region r = regions.get(i);
+            File out = new File(dir, "seg_" + pid + "_" + batchId + "_" + i + ".bin");
+            outs.add(out);
+            long block = (r.start % 65536 == 0) ? 65536 : 4096;
+            long a = r.start & ~(block - 1);
+            long e = (r.end + block - 1) & ~(block - 1);
+            long blocks = (e - a) / block;
+            sb.append("dd if=/proc/").append(pid).append("/mem of=")
+                    .append(RootShell.quote(out.getAbsolutePath()))
+                    .append(" bs=").append(block).append(" skip=").append(a / block)
+                    .append(" count=").append(blocks).append(" 2>/dev/null\n");
+            sb.append("chmod 644 ").append(RootShell.quote(out.getAbsolutePath()))
+                    .append(" 2>/dev/null\n");
+        }
+        try {
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(script);
+            fos.write(sb.toString().getBytes("UTF-8"));
+            fos.close();
+            RootShell.exec("sh " + RootShell.quote(script.getAbsolutePath()), 300);
+        } catch (Throwable ignored) {
+        }
+        script.delete();
+        return outs;
     }
 
     public static boolean dumpRegion(int pid, Region r, File out) {

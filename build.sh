@@ -7,11 +7,16 @@ cd "$ROOT"
 
 BUILD="$ROOT/build"
 JAR="$BUILD/android.jar"
+XZ="$ROOT/libs/xz-1.10.jar"
 OUT="$BUILD/out"
 APK_NAME="dexforge.apk"
 
 if [ ! -f "$JAR" ]; then
   echo "!! 缺少 $JAR"
+  exit 1
+fi
+if [ ! -f "$XZ" ]; then
+  echo "!! 缺少 $XZ（XZ for Java，用于解压 frida-server）"
   exit 1
 fi
 
@@ -37,7 +42,7 @@ echo "==> 3/6 编译 Java"
 find java "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"
 if ! javac -d "$BUILD/classes" \
   -source 8 -target 8 \
-  -classpath "$JAR" \
+  -classpath "$JAR:$XZ" \
   @"$BUILD/sources.txt" 2> "$BUILD/javac.log"; then
   echo "!! javac 编译失败:"; cat "$BUILD/javac.log"; exit 1
 fi
@@ -47,7 +52,7 @@ echo "==> 4/6 转 Dex"
 find "$BUILD/classes" -name '*.class' > "$BUILD/classes.txt"
 d8 --lib "$JAR" --min-api 23 --release \
   --output "$BUILD/dex" \
-  @"$BUILD/classes.txt"
+  @"$BUILD/classes.txt" "$XZ"
 
 echo "==> 5/6 组装 APK"
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
