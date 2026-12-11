@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
             item.addView(barView);
             navBars[i] = barView;
 
-            TextView label = Ui.mono(TABS[i], 10.5f, Ui.FAINT);
+            TextView label = Ui.mono(TABS[i], 11f, Ui.FAINT);
             label.setLetterSpacing(0.08f);
             label.setGravity(Gravity.CENTER);
             item.addView(label);
@@ -451,7 +451,7 @@ public class MainActivity extends Activity {
         head.addView(Ui.h2(r.label));
         TextView meta = Ui.mono(r.pkg + "\n" + (r.packer == null ? "未知" : r.packer.summary())
                 + "  ·  " + r.dexes.size() + " DEX  ·  " + r.prettyTotal()
-                + "  ·  " + r.prettyDuration(), 10.2f, Ui.FAINT);
+                + "  ·  " + r.prettyDuration(), 10.8f, Ui.FAINT);
         meta.setPadding(0, Ui.dp(8), 0, 0);
         meta.setLineSpacing(Ui.dp(3), 1f);
         head.addView(meta);
@@ -482,12 +482,12 @@ public class MainActivity extends Activity {
             TextView name = Ui.mono(d.file == null ? "?" : d.file.getName(), 11.5f, Ui.TEXT);
             name.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
             top.addView(name);
-            top.addView(Ui.mono(d.prettySize(), 10.2f, Ui.DIM));
+            top.addView(Ui.mono(d.prettySize(), 10.5f, Ui.DIM));
             row.addView(top);
             row.addView(Ui.spacer(7));
             TextView detail = Ui.mono(d.classes + " 个类  ·  dex 0" + d.version + "  ·  "
                     + (d.headerOk ? "头部已修复" : "头部异常")
-                    + "\n" + d.source + "\n" + d.sha256, 10.2f, Ui.FAINT);
+                    + "\n" + d.source + "\n" + d.sha256, 10.8f, Ui.FAINT);
             detail.setLineSpacing(Ui.dp(3), 1f);
             row.addView(detail);
             inner.addView(row);
@@ -496,7 +496,7 @@ public class MainActivity extends Activity {
             inner.addView(Ui.body("本次没有提取到 DEX。"));
         }
         if (!r.libs.isEmpty()) {
-            TextView libs = Ui.mono("native libs: " + r.libs.size() + " 个（已随报告导出）", 10.2f, Ui.FAINT);
+            TextView libs = Ui.mono("native libs: " + r.libs.size() + " 个（已随报告导出）", 10.8f, Ui.FAINT);
             libs.setPadding(0, Ui.dp(8), 0, 0);
             inner.addView(libs);
         }

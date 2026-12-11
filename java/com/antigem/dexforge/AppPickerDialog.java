@@ -63,7 +63,7 @@ public class AppPickerDialog {
         title.setTextSize(27);
         titleRow.addView(title);
         titleRow.addView(Ui.spaceWeight());
-        countLabel = Ui.mono("—", 10.2f, Ui.FAINT);
+        countLabel = Ui.mono("—", 10.8f, Ui.FAINT);
         titleRow.addView(countLabel);
         head.addView(titleRow);
         panel.addView(head);
@@ -199,7 +199,7 @@ public class AppPickerDialog {
             label.setMaxLines(1);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             col.addView(label);
-            TextView pkg = Ui.mono(t.pkg, 10.2f, Ui.FAINT);
+            TextView pkg = Ui.mono(t.pkg, 10.8f, Ui.FAINT);
             pkg.setMaxLines(1);
             pkg.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             col.addView(pkg);

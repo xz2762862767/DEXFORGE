@@ -32,7 +32,7 @@ public class EnginesPage {
         content.addView(Ui.rule());
         content.addView(Ui.spacer(12));
         TextView t = Ui.h1("引擎");
-        t.setTextSize(38);
+        t.setTextSize(34);
         content.addView(t);
         content.addView(Ui.spacer(8));
         content.addView(Ui.body("每种策略对应一条独立的内存取证链路，可单独运行，也可交给「智能一键」自动编排。"));
@@ -45,10 +45,10 @@ public class EnginesPage {
         LinearLayout params = Ui.card();
         params.addView(Ui.section("当前参数"));
         params.addView(Ui.spacer(10));
-        paramsText = Ui.mono("", 10.2f, Ui.DIM);
+        paramsText = Ui.mono("", 11f, Ui.DIM);
         params.addView(paramsText);
         params.addView(Ui.spacer(6));
-        outText = Ui.mono("", 10.2f, Ui.FAINT);
+        outText = Ui.mono("", 10.8f, Ui.FAINT);
         outText.setMaxLines(1);
         outText.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         params.addView(outText);
@@ -85,7 +85,7 @@ public class EnginesPage {
             LinearLayout card = Ui.card();
             LinearLayout top = Ui.row();
 
-            TextView idx = Ui.mono(String.format("%02d", i++), 11f, Ui.FAINT);
+            TextView idx = Ui.mono(String.format("%02d", i++), 11.5f, Ui.FAINT);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(30), Ui.WRAP);
             idx.setLayoutParams(ilp);
             top.addView(idx);
@@ -102,7 +102,7 @@ public class EnginesPage {
             col.addView(nameRow);
             col.addView(Ui.spacer(7));
             TextView d = Ui.body(e.desc);
-            d.setTextSize(12.2f);
+            d.setTextSize(13f);
             col.addView(d);
             top.addView(col);
 

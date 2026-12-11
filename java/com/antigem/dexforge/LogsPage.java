@@ -34,10 +34,10 @@ public class LogsPage {
         head.addView(Ui.spacer(10));
         LinearLayout titleRow = Ui.row();
         TextView t = Ui.h1("日志");
-        t.setTextSize(32);
+        t.setTextSize(30);
         titleRow.addView(t);
         titleRow.addView(Ui.spaceWeight());
-        status = Ui.mono("IDLE", 10.2f, Ui.FAINT);
+        status = Ui.mono("IDLE", 10.8f, Ui.FAINT);
         titleRow.addView(status);
         head.addView(titleRow);
         head.addView(Ui.spacer(8));
@@ -76,7 +76,7 @@ public class LogsPage {
 
         console = new TextView(host);
         console.setTextColor(Ui.TEXT);
-        console.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        console.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f);
         console.setTypeface(Typeface.MONOSPACE);
         console.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(14), Ui.dp(14));
         console.setLineSpacing(Ui.dp(3), 1f);

@@ -114,13 +114,13 @@ public final class Ui {
     }
 
     public static TextView h2(String s) {
-        TextView v = text(s, 17.5f, TEXT, false, Typeface.BOLD);
+        TextView v = text(s, 18f, TEXT, false, Typeface.BOLD);
         v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         return v;
     }
 
     public static TextView body(String s) {
-        TextView v = text(s, 13.2f, DIM, false, Typeface.NORMAL);
+        TextView v = text(s, 13.5f, DIM, false, Typeface.NORMAL);
         v.setLineSpacing(dp(5), 1f);
         return v;
     }
@@ -241,7 +241,7 @@ public final class Ui {
     /* ------------------------------------------------------------------ */
 
     public static TextView primaryButton(String label) {
-        TextView v = text(label, 15f, ON_ACCENT, false, Typeface.BOLD);
+        TextView v = text(label, 15.5f, ON_ACCENT, false, Typeface.BOLD);
         v.setGravity(Gravity.CENTER);
         v.setLetterSpacing(0.08f);
         v.setPadding(dp(16), dp(18), dp(16), dp(18));
@@ -251,7 +251,7 @@ public final class Ui {
     }
 
     public static TextView ghostButton(String label) {
-        TextView v = text(label, 13f, TEXT, false, Typeface.BOLD);
+        TextView v = text(label, 14f, TEXT, false, Typeface.BOLD);
         v.setGravity(Gravity.CENTER);
         v.setLetterSpacing(0.06f);
         v.setPadding(dp(14), dp(15), dp(14), dp(15));
@@ -261,16 +261,16 @@ public final class Ui {
     }
 
     public static TextView miniButton(String label) {
-        TextView v = text(label, 11.5f, TEXT, true, Typeface.BOLD);
+        TextView v = text(label, 13f, TEXT, true, Typeface.NORMAL);
         v.setGravity(Gravity.CENTER);
-        v.setPadding(dp(12), dp(8), dp(12), dp(8));
+        v.setPadding(dp(14), dp(9), dp(14), dp(9));
         v.setLayoutParams(lp(WRAP, WRAP));
         ripple(v, 0x00000000, LINE_HI, 2, softRipple());
         return v;
     }
 
     public static TextView chip(String label, boolean active) {
-        TextView v = text(label, 12f, active ? ON_ACCENT : DIM, false, active ? Typeface.BOLD : Typeface.BOLD);
+        TextView v = text(label, 13f, active ? ON_ACCENT : DIM, false, Typeface.BOLD);
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(14), dp(9), dp(14), dp(9));
         v.setLayoutParams(lpm(WRAP, WRAP, 0, 0, 8, 0));
@@ -280,7 +280,7 @@ public final class Ui {
     }
 
     public static TextView badge(String label) {
-        TextView v = text(label, 9.5f, DIM, true, Typeface.BOLD);
+        TextView v = text(label, 10.5f, DIM, true, Typeface.NORMAL);
         v.setLetterSpacing(0.12f);
         v.setPadding(dp(6), dp(3), dp(6), dp(3));
         bg(v, 0x00000000, LINE, 2);
@@ -288,7 +288,7 @@ public final class Ui {
     }
 
     public static TextView badgeActive(String label) {
-        TextView v = text(label, 9.5f, ON_ACCENT, true, Typeface.BOLD);
+        TextView v = text(label, 10.5f, ON_ACCENT, true, Typeface.BOLD);
         v.setLetterSpacing(0.12f);
         v.setPadding(dp(6), dp(3), dp(6), dp(3));
         bg(v, ACCENT, 0, 2);

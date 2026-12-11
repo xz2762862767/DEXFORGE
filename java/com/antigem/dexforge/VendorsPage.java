@@ -31,7 +31,7 @@ public class VendorsPage {
         content.addView(Ui.rule());
         content.addView(Ui.spacer(12));
         TextView t = Ui.h1("壳库");
-        t.setTextSize(38);
+        t.setTextSize(34);
         content.addView(t);
         content.addView(Ui.spacer(8));
         content.addView(Ui.body("官方企业加固逐家拆解：保护层、DEX 还原位置、推荐链路与难度。"
@@ -46,7 +46,7 @@ public class VendorsPage {
         content.addView(stats);
 
         content.addView(Ui.spacer(20));
-        TextView hint = Ui.mono("逐家拆解 · 点击卡片切换到「引擎」页", 10.2f, Ui.FAINT);
+        TextView hint = Ui.mono("逐家拆解 · 点击卡片切换到「引擎」页", 10.8f, Ui.FAINT);
         content.addView(hint);
 
         content.addView(Ui.spacer(14));
@@ -76,7 +76,7 @@ public class VendorsPage {
             LinearLayout top = Ui.row();
             top.addView(Ui.mono(String.format("%02d", i++), 10f, Ui.FAINT));
             top.addView(Ui.spacer(10));
-            TextView name = Ui.text(s.name, 17.5f, Ui.TEXT);
+            TextView name = Ui.text(s.name, 17f, Ui.TEXT);
             name.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
             name.setMaxLines(1);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -86,13 +86,13 @@ public class VendorsPage {
 
             card.addView(Ui.spacer(8));
             TextView meta = Ui.mono(s.vendor + "  ·  难度 " + s.difficulty + "  ·  "
-                    + s.files.length + " 组特征", 10.2f, Ui.FAINT);
+                    + s.files.length + " 组特征", 10.8f, Ui.FAINT);
             card.addView(meta);
             card.addView(Ui.spacer(12));
 
             card.addView(Ui.section("保护层"));
             card.addView(Ui.spacer(6));
-            TextView layers = Ui.mono(join(s.layers), 10.4f, Ui.DIM);
+            TextView layers = Ui.mono(join(s.layers), 11f, Ui.DIM);
             layers.setLineSpacing(Ui.dp(4), 1f);
             card.addView(layers);
 
@@ -100,19 +100,19 @@ public class VendorsPage {
             card.addView(Ui.section("DEX 还原位置"));
             card.addView(Ui.spacer(6));
             TextView rec = Ui.body(s.recovery);
-            rec.setTextSize(12.4f);
+            rec.setTextSize(13f);
             card.addView(rec);
 
             card.addView(Ui.spacer(12));
             card.addView(Ui.section("推荐链路"));
             card.addView(Ui.spacer(6));
             TextView chain = Ui.mono("内存映射 → 深度扫描 → 私有目录 → VDEX\n脚本  " + s.script,
-                    10.4f, Ui.TEXT);
+                    11f, Ui.TEXT);
             chain.setLineSpacing(Ui.dp(4), 1f);
             card.addView(chain);
 
             card.addView(Ui.spacer(12));
-            TextView note = Ui.mono("· " + s.note, 10.2f, Ui.FAINT);
+            TextView note = Ui.mono("· " + s.note, 10.8f, Ui.FAINT);
             note.setLineSpacing(Ui.dp(4), 1f);
             card.addView(note);
 

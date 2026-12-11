@@ -50,7 +50,7 @@ public class SettingsPage {
         content.addView(Ui.rule());
         content.addView(Ui.spacer(12));
         TextView t = Ui.h1("设置");
-        t.setTextSize(38);
+        t.setTextSize(34);
         content.addView(t);
         content.addView(Ui.spacer(8));
         content.addView(Ui.body("所有参数只影响脱壳流程，不会修改目标应用。"));
@@ -70,7 +70,7 @@ public class SettingsPage {
         look.addView(hs);
         look.addView(Ui.spacer(10));
         look.addView(Ui.mono("当前  " + ThemeManager.modeName(host.prefs.appearance())
-                + "  ·  " + accentName(), 10.2f, Ui.FAINT));
+                + "  ·  " + accentName(), 10.8f, Ui.FAINT));
         content.addView(look);
 
         content.addView(Ui.spacer(22));
@@ -189,14 +189,14 @@ public class SettingsPage {
         content.addView(Ui.section("关于"));
         content.addView(Ui.spacer(10));
         LinearLayout about = Ui.card();
-        about.addView(Ui.mono("DEXFORGE  ·  v1.1.0  ·  Release", 13f, Ui.TEXT));
+        about.addView(Ui.mono("DEXFORGE  ·  v1.2.0  ·  Release", 13f, Ui.TEXT));
         about.addView(Ui.spacer(8));
         about.addView(Ui.body("多引擎 Android 脱壳工作台。读取目标进程内存，定位运行时解密后的 DEX，"
                 + "重算 SHA-1 与 Adler32 头部后输出，可直接交给 jadx / apktool。"));
         about.addView(Ui.spacer(12));
-        about.addView(Ui.mono("引擎 08  ·  脚本 06  ·  壳特征 14", 10.2f, Ui.FAINT));
+        about.addView(Ui.mono("引擎 08  ·  脚本 06  ·  壳特征 14", 10.8f, Ui.FAINT));
         about.addView(Ui.spacer(6));
-        about.addView(Ui.mono("ROOT REQUIRED  ·  SELinux 需允许 su", 10.2f, Ui.FAINT));
+        about.addView(Ui.mono("ROOT REQUIRED  ·  SELinux 需允许 su", 10.8f, Ui.FAINT));
         content.addView(about);
 
         content.addView(Ui.spacer(22));
@@ -253,7 +253,7 @@ public class SettingsPage {
 
         content.addView(Ui.spacer(18));
         TextView law = Ui.mono("本工具仅用于自有应用的安全研究、加固效果验证与授权测试。\n"
-                + "请勿用于破解他人应用或规避版权保护。", 10.2f, Ui.FAINT);
+                + "请勿用于破解他人应用或规避版权保护。", 10.8f, Ui.FAINT);
         law.setLineSpacing(Ui.dp(5), 1f);
         content.addView(law);
     }
@@ -421,14 +421,14 @@ public class SettingsPage {
         LinearLayout col = new LinearLayout(host);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-        TextView tt = Ui.text(title, 15f, Ui.TEXT);
+        TextView tt = Ui.text(title, 15.5f, Ui.TEXT);
         tt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         col.addView(tt);
-        TextView d = Ui.mono(desc, 10.2f, Ui.FAINT);
+        TextView d = Ui.mono(desc, 11f, Ui.FAINT);
         d.setPadding(0, Ui.dp(4), Ui.dp(12), 0);
         col.addView(d);
         row.addView(col);
-        TextView v = Ui.mono(value, 11.4f, Ui.DIM);
+        TextView v = Ui.mono(value, 12f, Ui.DIM);
         v.setMaxLines(2);
         v.setGravity(Gravity.END);
         v.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
@@ -446,10 +446,10 @@ public class SettingsPage {
         LinearLayout col = new LinearLayout(host);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-        TextView tt = Ui.text(title, 15f, Ui.TEXT);
+        TextView tt = Ui.text(title, 15.5f, Ui.TEXT);
         tt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         col.addView(tt);
-        TextView d = Ui.mono(desc, 10.2f, Ui.FAINT);
+        TextView d = Ui.mono(desc, 11f, Ui.FAINT);
         d.setPadding(0, Ui.dp(4), Ui.dp(12), 0);
         col.addView(d);
         row.addView(col);
@@ -468,10 +468,10 @@ public class SettingsPage {
         LinearLayout col = new LinearLayout(host);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-        TextView tt = Ui.text(title, 15f, Ui.TEXT);
+        TextView tt = Ui.text(title, 15.5f, Ui.TEXT);
         tt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         col.addView(tt);
-        TextView d = Ui.mono(desc, 10.2f, Ui.FAINT);
+        TextView d = Ui.mono(desc, 11f, Ui.FAINT);
         d.setPadding(0, Ui.dp(4), Ui.dp(12), 0);
         col.addView(d);
         row.addView(col);
@@ -480,7 +480,7 @@ public class SettingsPage {
         minus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cb.onValue(Math.max(min, value - step)); }
         });
-        TextView val = Ui.mono(value + " " + unit, 11f, Ui.TEXT);
+        TextView val = Ui.mono(value + " " + unit, 11.5f, Ui.TEXT);
         val.setGravity(Gravity.CENTER);
         val.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(64), Ui.WRAP));
         TextView plus = Ui.miniButton("+");

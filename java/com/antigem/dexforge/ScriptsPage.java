@@ -36,7 +36,7 @@ public class ScriptsPage {
         content.addView(Ui.rule());
         content.addView(Ui.spacer(12));
         TextView t = Ui.h1("脚本");
-        t.setTextSize(38);
+        t.setTextSize(34);
         content.addView(t);
         content.addView(Ui.spacer(8));
         content.addView(Ui.body("内置于 APK 的运行时脚本：Hook 类加载器、抓取内存镜像、转储加固 SO。"));
@@ -46,7 +46,7 @@ public class ScriptsPage {
         LinearLayout envTop = Ui.row();
         envTop.addView(Ui.section("FRIDA 环境"));
         envTop.addView(Ui.spaceWeight());
-        envLabel = Ui.mono("检测中…", 10.2f, Ui.FAINT);
+        envLabel = Ui.mono("检测中…", 10.8f, Ui.FAINT);
         envTop.addView(envLabel);
         envCard.addView(envTop);
         envCard.addView(Ui.spacer(10));
@@ -80,7 +80,7 @@ public class ScriptsPage {
 
         content.addView(Ui.spacer(14));
         TextView note = Ui.mono("脚本经 send() 回传 DEX 字节，配套 host 工具负责修复与落盘。\n"
-                + "仅用于自有应用 / 授权测试。", 10.2f, Ui.FAINT);
+                + "仅用于自有应用 / 授权测试。", 10.5f, Ui.FAINT);
         note.setLineSpacing(Ui.dp(4), 1f);
         content.addView(note);
 
@@ -118,7 +118,7 @@ public class ScriptsPage {
             LinearLayout top = Ui.row();
             top.addView(Ui.mono(String.format("%02d", i++), 11f, Ui.FAINT));
             top.addView(Ui.spacer(10));
-            TextView it = Ui.text(item.title, 16f, Ui.TEXT);
+            TextView it = Ui.text(item.title, 16.5f, Ui.TEXT);
             it.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
             it.setMaxLines(1);
             it.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -127,7 +127,7 @@ public class ScriptsPage {
             card.addView(top);
             card.addView(Ui.spacer(9));
             TextView d = Ui.body(item.desc);
-            d.setTextSize(12.2f);
+            d.setTextSize(13f);
             card.addView(d);
             card.addView(Ui.spacer(13));
             LinearLayout btns = Ui.row();
@@ -179,7 +179,7 @@ public class ScriptsPage {
         head.addView(Ui.h2(item.title));
         head.addView(Ui.spacer(6));
         TextView d = Ui.body(item.desc);
-        d.setTextSize(12.2f);
+        d.setTextSize(13f);
         head.addView(d);
         panel.addView(head);
 
