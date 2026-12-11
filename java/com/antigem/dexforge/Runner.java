@@ -244,8 +244,10 @@ public final class Runner {
             gap = Math.min(gap, 350);
             LogBus.warn("反调试模式：短间隔脉冲捕获（" + baseRounds + " 轮 / " + gap + "ms）");
         }
-        long deadline = System.currentTimeMillis()
-                + (p.strongMode() ? Math.max(8, p.waitSeconds()) * 1000L : 5000L);
+        long budget = deep
+                ? (p.strongMode() ? Math.max(8, p.waitSeconds()) * 1000L : 5000L)
+                : (p.strongMode() ? Math.min(5000L, Math.max(3000L, p.waitSeconds() * 350L)) : 2500L);
+        long deadline = System.currentTimeMillis() + budget;
         boolean relaunched = false;
         int round = 1;
         while (round <= 16) {

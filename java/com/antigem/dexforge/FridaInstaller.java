@@ -77,6 +77,12 @@ public final class FridaInstaller {
                     }
                     cb.onLog("解压 .xz…");
                     RootShell.Result ex = RootShell.exec(extract, 120);
+                    if (!execExists("/data/local/tmp/df/frida-server") && py.length() > 0 && xz.length() > 0) {
+                        cb.onLog("xz 解压失败，改用 Termux python3 lzma…");
+                        RootShell.exec(py + " -c \"import lzma;"
+                                + "open('/data/local/tmp/df/frida-server','wb').write(lzma.open('/data/local/tmp/df/fs.xz','rb').read());"
+                                + "open('/data/local/tmp/df/frida-inject','wb').write(lzma.open('/data/local/tmp/df/fi.xz','rb').read())\"", 120);
+                    }
                     if (!execExists("/data/local/tmp/df/frida-server")) {
                         cb.onDone(false, "解压失败: " + Ui.ellipsize(ex.out, 200));
                         return;

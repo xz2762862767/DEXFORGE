@@ -364,9 +364,9 @@ public class MainActivity extends Activity {
             selectTab(TAB_HOME);
             return;
         }
-        selectedEngine = EngineType.MAP;
-        toast("附加当前进程，抓取已加载的 DEX");
-        start(EngineType.MAP);
+        selectedEngine = EngineType.DEEP;
+        toast("附加当前进程，深度抓取已加载的 DEX");
+        start(EngineType.DEEP);
     }
 
     public void start(EngineType type) {
