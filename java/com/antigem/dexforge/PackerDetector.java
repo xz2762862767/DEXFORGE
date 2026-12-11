@@ -43,6 +43,7 @@ public final class PackerDetector {
         public List<String> evidence = new ArrayList<String>();
         public String apkPath = "";
         public int apkCount;
+        public boolean antiDebug;
 
         public String summary() {
             if (!detected) return "未检测到加固";
@@ -186,9 +187,19 @@ public final class PackerDetector {
             }
         }
 
-        // ---- generic shell heuristics -------------------------------------------
+        // ---- generic shell heuristics / anti-debug traits ------------------------
         int h = 0;
         List<String> evidence = new ArrayList<String>();
+
+        String[] adTokens = {"tracerpid", "ptrace", "isdebuggerconnected",
+                "waitingfordebugger", "frida", "xposed", "magisk", "substrate"};
+        for (String token : adTokens) {
+            if (d.dex.indexOf(token) >= 0) {
+                r.antiDebug = true;
+                evidence.add("反调试特征: " + token);
+            }
+        }
+        if (r.antiDebug) h += 8;
 
         int stubHits = 0;
         for (String token : STUB_TOKENS) {

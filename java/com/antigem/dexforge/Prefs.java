@@ -32,6 +32,16 @@ public final class Prefs {
     public int accentColor() { return sp.getInt("accent_color", 0); }
     public void setAccentColor(int v) { sp.edit().putInt("accent_color", v).apply(); }
 
+    /** Multi-round freeze capture, better against anti-debug shells. */
+    public boolean strongMode() { return sp.getBoolean("strong_mode", true); }
+    public void setStrongMode(boolean v) { sp.edit().putBoolean("strong_mode", v).apply(); }
+
+    public int captureRounds() { return sp.getInt("capture_rounds", 3); }
+    public void setCaptureRounds(int v) { sp.edit().putInt("capture_rounds", v).apply(); }
+
+    public int captureGapMs() { return sp.getInt("capture_gap", 800); }
+    public void setCaptureGapMs(int v) { sp.edit().putInt("capture_gap", v).apply(); }
+
     public int waitSeconds() { return sp.getInt("wait", 12); }
     public void setWaitSeconds(int v) { sp.edit().putInt("wait", v).apply(); }
 

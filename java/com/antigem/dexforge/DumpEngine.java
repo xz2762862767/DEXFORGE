@@ -102,7 +102,30 @@ public final class DumpEngine {
             out.add(r);
             total += r.size();
         }
-        return out;
+        // merge directly adjacent regions so a DEX spanning a mapping boundary survives
+        java.util.Collections.sort(out, new java.util.Comparator<Region>() {
+            @Override public int compare(Region a, Region b) {
+                return a.start < b.start ? -1 : (a.start == b.start ? 0 : 1);
+            }
+        });
+        List<Region> merged = new ArrayList<Region>();
+        for (Region r : out) {
+            if (!merged.isEmpty()) {
+                Region last = merged.get(merged.size() - 1);
+                if (last.end == r.start && last.path.equals(r.path)) {
+                    last.end = r.end;
+                    continue;
+                }
+            }
+            Region c = new Region();
+            c.start = r.start;
+            c.end = r.end;
+            c.fileOffset = r.fileOffset;
+            c.perms = r.perms;
+            c.path = r.path;
+            merged.add(c);
+        }
+        return merged;
     }
 
     public static boolean dumpRegion(int pid, Region r, File out) {

@@ -52,6 +52,39 @@ public final class ProcessUtil {
 
     public static void thaw(int pid) { RootShell.exec("kill -CONT " + pid, 10); }
 
+    /** Launch (or attach to) the target and return after a short settle. */
+    public static List<Integer> launch(String pkg, int settleMs, Log log) {
+        List<Integer> ids = pids(pkg);
+        if (!ids.isEmpty()) {
+            log.line("·· 目标已在运行 · pid " + ids.get(0));
+            if (settleMs > 0) sleep(settleMs);
+            return pids(pkg);
+        }
+
+        log.line("·· 启动目标应用…");
+        RootShell.exec("am force-stop " + pkg, 25);
+        String comp = Shell.launcherComponent(pkg);
+        if (comp.length() > 0) {
+            RootShell.exec("am start -n " + comp, 20);
+        } else {
+            RootShell.exec("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1", 30);
+        }
+
+        ids = waitPid(pkg, 12000);
+        if (ids.isEmpty() && comp.length() > 0) {
+            log.line("·· 使用 monkey 重试");
+            RootShell.exec("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1", 30);
+            ids = waitPid(pkg, 12000);
+        }
+        if (ids.isEmpty()) {
+            log.line("-- 应用未能启动（可能已停止或需要解锁屏幕）");
+            return ids;
+        }
+        log.line("++ 已启动 · pid " + ids.get(0));
+        if (settleMs > 0) sleep(settleMs);
+        return pids(pkg);
+    }
+
     public static List<Integer> ensureRunning(String pkg, int waitSeconds, Log log) {
         List<Integer> ids = pids(pkg);
         if (!ids.isEmpty()) {
@@ -59,27 +92,13 @@ public final class ProcessUtil {
             settle(ids.get(0), waitSeconds, log);
             return pids(pkg);
         }
-
-        log.line("·· 启动目标应用…");
-        RootShell.exec("am force-stop " + pkg, 25);
-        RootShell.exec("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1", 30);
-
-        ids = waitPid(pkg, 15000);
-        if (ids.isEmpty()) {
-            String comp = Shell.launcherComponent(pkg);
-            if (comp.length() > 0) {
-                log.line("·· 使用 am start 重试: " + comp);
-                RootShell.exec("am start -n " + comp, 25);
-                ids = waitPid(pkg, 15000);
-            }
-        }
-        if (ids.isEmpty()) {
-            log.line("-- 应用未能启动（可能已停止或需要解锁屏幕）");
-            return ids;
-        }
-        log.line("++ 已启动 · pid " + ids.get(0));
-        settle(ids.get(0), waitSeconds, log);
+        ids = launch(pkg, 0, log);
+        if (!ids.isEmpty()) settle(ids.get(0), waitSeconds, log);
         return pids(pkg);
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
     }
 
     private static List<Integer> waitPid(String pkg, int timeoutMs) {
@@ -88,7 +107,7 @@ public final class ProcessUtil {
         while (System.currentTimeMillis() < deadline) {
             ids = pids(pkg);
             if (!ids.isEmpty()) return ids;
-            try { Thread.sleep(400); } catch (InterruptedException ignored) {}
+            try { Thread.sleep(150); } catch (InterruptedException ignored) {}
         }
         return ids;
     }

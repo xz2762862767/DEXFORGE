@@ -332,6 +332,7 @@ public class MainActivity extends Activity {
                             b.append("难度    ").append(r.difficulty).append('\n');
                         } else {
                             b.append("结论    DEX 未加密，可直接静态提取\n");
+                            b.append("反调试  ").append(r.antiDebug ? "检测到" : "未发现").append('\n');
                             b.append("扫描    ").append(r.apkCount).append(" 个 APK").append('\n');
                         }
                         b.append("建议脚本  ").append(r.script.length() > 0 ? r.script : "01_universal_dexdump.js").append('\n');
@@ -408,7 +409,8 @@ public class MainActivity extends Activity {
                                             + "· 应用没有真正启动（需要解锁屏幕 / 登录）\n"
                                             + "· 壳在 dump 前退出，试试加大「加载等待」\n"
                                             + "· 映射段不含明文，改用「深度内存扫描」\n"
-                                            + "· 目标有强反调试，先配合反检测脚本",
+                                            + "· 目标检测 ROOT 后自杀：用 Magisk DenyList / Shamiko 隐藏后重试\n"
+                                            + "· 目标有强反调试：在设置里把「强力捕获」打开并加大轮数",
                                     "查看日志", new Runnable() {
                                         @Override public void run() { selectTab(TAB_LOGS); }
                                     });
@@ -529,6 +531,54 @@ public class MainActivity extends Activity {
 
     public void toast(String msg) {
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    public void magiskDenyList(final boolean add) {
+        if (target == null) {
+            toast("请先选择目标应用");
+            return;
+        }
+        if (!rootOk) {
+            showRootHelp();
+            return;
+        }
+        final String pkg = target.pkg;
+        toast(add ? "正在写入 DenyList…" : "正在解除隐藏…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                RootShell.Result w = RootShell.exec("command -v magisk 2>/dev/null", 10);
+                String bin = w.out == null ? "" : w.out.trim();
+                if (bin.length() == 0) {
+                    bin = "/data/adb/magisk/magisk64";
+                    RootShell.Result ex = RootShell.exec("[ -x " + RootShell.quote(bin) + " ] && echo YES", 8);
+                    if (ex.out == null || !ex.out.contains("YES")) bin = "";
+                }
+                if (bin.length() == 0) {
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            DialogKit.message(MainActivity.this, "STEALTH", "未找到 Magisk",
+                                    "当前设备不是 Magisk，或 magisk CLI 不在 PATH。\n"
+                                            + "KernelSU / APatch 请使用各自的隐藏功能。", "知道了", null);
+                        }
+                    });
+                    return;
+                }
+                String cmd = RootShell.quote(bin) + " --denylist "
+                        + (add ? "add " : "rm ") + pkg + " 2>&1";
+                final RootShell.Result r = RootShell.exec(cmd, 20);
+                LogBus.raw("·· Magisk DenyList: " + (r.out == null ? "" : r.out));
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        DialogKit.message(MainActivity.this, "STEALTH",
+                                add ? "已写入 DenyList" : "已解除隐藏",
+                                add ? "请确认 Magisk 已开启 Zygisk，然后强行停止目标应用再重新脱壳。\n"
+                                        + "部分设备还需要 Shamiko 才会真正隐藏 ROOT。"
+                                        : "目标已从 DenyList 移除，重启应用后生效。",
+                                "知道了", null);
+                    }
+                });
+            }
+        }).start();
     }
 
     public void openUrl(String url) {

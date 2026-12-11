@@ -121,11 +121,11 @@ public final class Runner {
             if (type == EngineType.AUTO) {
                 auto(ctx, target, pack, prefs, sink, r, log, plog);
             } else if (type == EngineType.MAP) {
-                List<Integer> ids = ProcessUtil.ensureRunning(target.pkg, waitSecs(prefs, pack), plog);
-                scanPids(ctx, ids, false, prefs, sink, r, log);
+                List<Integer> ids = ProcessUtil.launch(target.pkg, prefs.strongMode() ? (pack != null && pack.antiDebug ? 120 : 500) : 0, plog);
+                if (!ids.isEmpty()) captureRounds(ctx, target.pkg, false, prefs, sink, r, log, pack != null && pack.antiDebug ? 1 : 0);
             } else if (type == EngineType.DEEP) {
-                List<Integer> ids = ProcessUtil.ensureRunning(target.pkg, waitSecs(prefs, pack), plog);
-                scanPids(ctx, ids, true, prefs, sink, r, log);
+                List<Integer> ids = ProcessUtil.launch(target.pkg, prefs.strongMode() ? (pack != null && pack.antiDebug ? 120 : 500) : 0, plog);
+                if (!ids.isEmpty()) captureRounds(ctx, target.pkg, true, prefs, sink, r, log, pack != null && pack.antiDebug ? 1 : 0);
             } else if (type == EngineType.FILES) {
                 extractFiles(ctx, target.pkg, sink, log);
             } else if (type == EngineType.VDEX) {
@@ -178,7 +178,7 @@ public final class Runner {
             int classes = 0;
             for (DexCarver.Dex d : sink.items) classes += d.classes;
             long apkSize = new File(r.apkPath).length();
-            boolean suspicious = pack != null && pack.score >= 30;
+            boolean suspicious = pack != null && pack.score >= 25;
             boolean stubLike = !sink.isEmpty() && classes > 0 && classes < 200 && apkSize > 1024 * 1024;
             if (!sink.isEmpty() && !suspicious && !stubLike) return;
             if (sink.isEmpty()) {
@@ -188,28 +188,28 @@ public final class Runner {
             }
         }
 
-        List<Integer> ids = ProcessUtil.ensureRunning(t.pkg, waitSecs(p, pack), plog);
+        int initial = p.strongMode() ? ((pack != null && pack.antiDebug) ? 120 : 500) : 0;
+        List<Integer> ids = ProcessUtil.launch(t.pkg, initial, plog);
         if (ids.isEmpty()) {
             extractApk(ctx, t.pkg, r.apkPath, sink, log);
             return;
         }
         r.pids = ids.size();
-        scanPids(ctx, ids, false, p, sink, r, log);
+        int extraRounds = (pack != null && pack.antiDebug) ? 1 : 0;
+        if (extraRounds > 0) LogBus.warn("检测到反调试特征，追加捕获轮次");
+        captureRounds(ctx, t.pkg, false, p, sink, r, log, extraRounds);
 
-        if (packed) {
-            try { Thread.sleep(1200); } catch (InterruptedException ignored) {}
-            LogBus.info("二次内存扫描（捕获延迟解密 / 新加载的 DEX）");
-            scanPids(ctx, ids, false, p, sink, r, log);
-        }
-
-        boolean needDeep = sink.isEmpty() || (packed && pack != null && pack.sig != null && pack.sig.preferDeep);
+        boolean needDeep = sink.isEmpty()
+                || (packed && pack != null && pack.sig != null && pack.sig.preferDeep)
+                || (pack != null && pack.antiDebug && sink.items.size() < 2);
         if (needDeep) {
             if (sink.isEmpty()) LogBus.warn("映射扫描为空，进入深度内存扫描");
             else LogBus.info("该企业壳推荐深度扫描，补齐隐藏 DEX");
-            scanPids(ctx, ids, true, p, sink, r, log);
+            captureRounds(ctx, t.pkg, true, p, sink, r, log, extraRounds);
         }
-        if (sink.isEmpty()) {
-            LogBus.warn("深度扫描为空，扫描应用私有目录");
+        if (sink.isEmpty() || (packed && sink.items.size() < 3)) {
+            if (sink.isEmpty()) LogBus.warn("深度扫描为空，扫描应用私有目录");
+            else LogBus.info("补充扫描私有目录，查找壳落盘的额外 DEX");
             extractFiles(ctx, t.pkg, sink, log);
         }
         if (sink.isEmpty()) {
@@ -219,6 +219,58 @@ public final class Runner {
         if (sink.isEmpty()) {
             LogBus.warn("VDEX 无产出，回退 APK 静态提取");
             extractApk(ctx, t.pkg, r.apkPath, sink, log);
+        }
+    }
+
+    /**
+     * Multi-round capture: freeze short, mirror regions, resume, wait, repeat.
+     * This catches DEX that is decrypted late and survives shells that wipe memory
+     * or kill the process when they detect debugging.
+     */
+    private static void captureRounds(Context ctx, String pkg, boolean deep, Prefs p,
+                                      DexCarver.Sink sink, Result r, DexCarver.Log log,
+                                      int extraRounds) {
+        int baseRounds = p.strongMode() ? Math.max(1, Math.min(6, p.captureRounds())) : 2;
+        baseRounds += extraRounds;
+        int gap = Math.max(200, Math.min(3000, p.captureGapMs()));
+        if (extraRounds > 0) {
+            // anti-debug shells: pulse faster and freeze more often
+            baseRounds = Math.max(baseRounds, 4);
+            gap = Math.min(gap, 350);
+            LogBus.warn("反调试模式：短间隔脉冲捕获（" + baseRounds + " 轮 / " + gap + "ms）");
+        }
+        long deadline = System.currentTimeMillis()
+                + (p.strongMode() ? Math.max(8, p.waitSeconds()) * 1000L : 5000L);
+        boolean relaunched = false;
+        int round = 1;
+        while (round <= 16) {
+            List<Integer> ids = ProcessUtil.pids(pkg);
+            if (ids.isEmpty()) {
+                if (!relaunched) {
+                    relaunched = true;
+                    LogBus.warn("目标进程已退出，重新启动一次以抢占解密窗口");
+                    ProcessUtil.launch(pkg, 350, new ProcessUtil.Log() {
+                        @Override public void line(String s) { LogBus.raw(s); }
+                    });
+                    round++;
+                    continue;
+                }
+                LogBus.warn("目标进程已退出（反调试 / ROOT 检测）· 可在设置用 Magisk 隐藏目标后重试");
+                break;
+            }
+            r.pids = Math.max(r.pids, ids.size());
+            int before = sink.items.size();
+            scanPids(ctx, ids, deep, p, sink, r, log);
+            int added = sink.items.size() - before;
+            LogBus.info("捕获轮次 " + round + " · 新增 " + added + " · 累计 " + sink.items.size());
+            boolean enough = round >= baseRounds && !sink.isEmpty();
+            boolean timeout = System.currentTimeMillis() >= deadline;
+            if (enough || timeout) break;
+            round++;
+            try { Thread.sleep(gap); } catch (InterruptedException ignored) {}
+        }
+        if (sink.isEmpty()) {
+            LogBus.warn("多轮捕获仍未取到 DEX · 检查 ROOT 隐藏 / 提高等待时间 / 改用深度扫描");
         }
     }
 
@@ -486,12 +538,12 @@ public final class Runner {
         }
 
         LogBus.info("启动内存兜底引擎，确保本次仍有 DEX 产出");
-        List<Integer> ids = ProcessUtil.ensureRunning(t.pkg, waitSecs(p, r.packer), plog);
-        r.pids = ids.size();
-        scanPids(ctx, ids, false, p, sink, r, log);
-        if (sink.isEmpty()) {
-            LogBus.warn("兜底扫描为空，进入深度扫描");
-            scanPids(ctx, ids, true, p, sink, r, log);
+        List<Integer> ids = ProcessUtil.launch(t.pkg, p.strongMode() ? 300 : 0, plog);
+        if (!ids.isEmpty()) {
+            r.pids = ids.size();
+            int extra = (r.packer != null && r.packer.antiDebug) ? 1 : 0;
+            captureRounds(ctx, t.pkg, false, p, sink, r, log, extra);
+            if (sink.isEmpty()) captureRounds(ctx, t.pkg, true, p, sink, r, log, extra);
         }
         if (sink.isEmpty()) extractVdex(ctx, r.apkPath, sink, log);
     }

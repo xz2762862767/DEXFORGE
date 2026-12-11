@@ -122,13 +122,74 @@ public class SettingsPage {
                 64, 2048, 64, new IntCallback() {
                     @Override public void onValue(int v) { host.prefs.setMaxScanMb(v); refresh(); }
                 }));
+        scanCard.addView(Ui.divider());
+        scanCard.addView(toggle("强力捕获", "短冻结 + 多轮增量抓取，对抗反调试与延迟解密",
+                host.prefs.strongMode(), new Runnable() {
+                    @Override public void run() {
+                        host.prefs.setStrongMode(!host.prefs.strongMode());
+                        refresh();
+                    }
+                }));
+        if (host.prefs.strongMode()) {
+            scanCard.addView(Ui.divider());
+            scanCard.addView(stepper("捕获轮数", "至少扫描几轮，轮数越多越稳", host.prefs.captureRounds(), "轮",
+                    1, 6, 1, new IntCallback() {
+                        @Override public void onValue(int v) { host.prefs.setCaptureRounds(v); refresh(); }
+                    }));
+            scanCard.addView(Ui.divider());
+            scanCard.addView(stepper("轮询间隔", "每轮之间让目标继续解密", host.prefs.captureGapMs(), "ms",
+                    300, 3000, 100, new IntCallback() {
+                        @Override public void onValue(int v) { host.prefs.setCaptureGapMs(v); refresh(); }
+                    }));
+        }
         content.addView(scanCard);
+
+        content.addView(Ui.spacer(22));
+        content.addView(Ui.section("对抗检测"));
+        content.addView(Ui.spacer(10));
+        LinearLayout eva = Ui.card();
+        eva.addView(row("ROOT 隐藏建议", "Magisk DenyList / Shamiko / KernelSU", "查看",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showRootHideHelp(); }
+                }));
+        eva.addView(Ui.divider());
+        eva.addView(row("Magisk 隐藏目标", "DenyList · 需要开启 Zygisk", "执行",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        DialogKit.message(host, "STEALTH", "写入 Magisk DenyList",
+                                "将把当前目标应用加入 Magisk DenyList，让壳看不到 ROOT。\n\n"
+                                        + "需要 Magisk 已开启 Zygisk；部分设备还需要 Shamiko。\n"
+                                        + "执行后会强行停止目标应用，随后重新脱壳。",
+                                "执行", new Runnable() {
+                                    @Override public void run() { host.magiskDenyList(true); }
+                                });
+                    }
+                }));
+        eva.addView(Ui.divider());
+        eva.addView(row("解除目标隐藏", "从 DenyList 中移除", "恢复",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { host.magiskDenyList(false); }
+                }));
+        eva.addView(Ui.divider());
+        eva.addView(row("反调试说明", "检测到 ptrace / Frida 特征时自动脉冲捕获", "说明",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        DialogKit.message(host, "CAPTURE", "脉冲捕获怎么工作",
+                                "1. 启动后 120–500ms 内冻结目标，缩短反调试代码的运行窗口\n"
+                                        + "2. 每轮只冻结完成一次内存镜像，随后立刻恢复\n"
+                                        + "3. 默认 3 轮流式抓取；识别到反调试特征时自动提升到 4 轮、350ms 间隔\n"
+                                        + "4. 进程被杀会自动重启一次，抢在退出前抓取已解密的 DEX\n"
+                                        + "5. 壳若检测 ROOT 后拒绝解密，需要先在系统层隐藏 ROOT",
+                                "知道了", null);
+                    }
+                }));
+        content.addView(eva);
 
         content.addView(Ui.spacer(22));
         content.addView(Ui.section("关于"));
         content.addView(Ui.spacer(10));
         LinearLayout about = Ui.card();
-        about.addView(Ui.mono("DEXFORGE  ·  v1.0.1  ·  Release", 13f, Ui.TEXT));
+        about.addView(Ui.mono("DEXFORGE  ·  v1.1.0  ·  Release", 13f, Ui.TEXT));
         about.addView(Ui.spacer(8));
         about.addView(Ui.body("多引擎 Android 脱壳工作台。读取目标进程内存，定位运行时解密后的 DEX，"
                 + "重算 SHA-1 与 Adler32 头部后输出，可直接交给 jadx / apktool。"));
@@ -340,6 +401,18 @@ public class SettingsPage {
             return String.format(Locale.US, "#%06X", 0xFFFFFF & host.prefs.accentColor());
         }
         return "默认";
+    }
+
+    private void showRootHideHelp() {
+        DialogKit.message(host, "STEALTH", "隐藏 ROOT 建议",
+                "Magisk：\n"
+                        + "1. 设置里开启 Zygisk\n"
+                        + "2. 配置 DenyList，勾选目标应用及其子进程\n"
+                        + "3. 安装 Shamiko（黑名单模式无需勾选 Enforce）\n\n"
+                        + "KernelSU / APatch：\n"
+                        + "在超级用户列表里对目标关闭“显示 ROOT”/ 使用隐藏功能\n\n"
+                        + "隐藏后先强行停止目标，再回到 DEXFORGE 重新脱壳。",
+                "知道了", null);
     }
 
     private View row(String title, String desc, String value, View.OnClickListener click) {
