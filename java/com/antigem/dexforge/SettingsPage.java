@@ -189,7 +189,7 @@ public class SettingsPage {
         content.addView(Ui.section("关于"));
         content.addView(Ui.spacer(10));
         LinearLayout about = Ui.card();
-        about.addView(Ui.mono("DEXFORGE  ·  v1.4.0  ·  Release", 13f, Ui.TEXT));
+        about.addView(Ui.mono("DEXFORGE  ·  v1.4.1  ·  Release", 13f, Ui.TEXT));
         about.addView(Ui.spacer(8));
         about.addView(Ui.body("多引擎 Android 脱壳工作台。读取目标进程内存，定位运行时解密后的 DEX，"
                 + "重算 SHA-1 与 Adler32 头部后输出，可直接交给 jadx / apktool。"));

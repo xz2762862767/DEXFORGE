@@ -38,6 +38,7 @@ public final class RootShell {
     private static final Object LOCK = new Object();
     private static final String READY = "__DF_READY__";
     private static int seq;
+    private static long shellFailUntil;
 
     private RootShell() {}
 
@@ -95,6 +96,7 @@ public final class RootShell {
 
     private static boolean ensureShell() {
         if (shell != null && shellAlive && shell.isAlive()) return true;
+        if (System.currentTimeMillis() < shellFailUntil) return false;
         killShell();
         try {
             Process p = new ProcessBuilder("su").redirectErrorStream(true).start();
@@ -131,9 +133,11 @@ public final class RootShell {
                 if (line.contains(READY)) return true;
             }
             killShell();
+            shellFailUntil = System.currentTimeMillis() + 5 * 60 * 1000L;
             return false;
         } catch (Throwable t) {
             killShell();
+            shellFailUntil = System.currentTimeMillis() + 5 * 60 * 1000L;
             return false;
         }
     }
